@@ -1,0 +1,38 @@
+name: Sihirli Goruntu AI APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Extract project
+        run: unzip -o NetGoruntu_AI_ANDROID_V1.zip
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Build APK
+        working-directory: NetGoruntu_AI_ANDROID_V1
+        run: gradle --no-daemon :app:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SIHIRLI_GORUNTU_AI_V1_APK
+          path: NetGoruntu_AI_ANDROID_V1/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
