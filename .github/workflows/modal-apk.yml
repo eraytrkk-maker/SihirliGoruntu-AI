@@ -1,0 +1,64 @@
+name: Sihirli Goruntu Modal APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Extract package
+        run: unzip -o SihirliGoruntu_Modal_V2.zip
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Deploy GPU test server
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          TEST_ACCESS_CODE: ${{ secrets.SIHIRLI_TEST_CODE }}
+        run: |
+          test "${#TEST_ACCESS_CODE}" -ge 16
+          python -m pip install 'modal>=1.2,<2'
+          modal secret create --force sihirli-test-access TEST_ACCESS_CODE="$TEST_ACCESS_CODE"
+          modal deploy GPU_SUNUCU/modal_app.py
+          python - <<'PY'
+          import modal, pathlib, xml.etree.ElementTree as ET
+          u=modal.Function.from_name('sihirli-goruntu-test','web').get_web_url()
+          assert u and u.startswith('https://')
+          p=pathlib.Path('SihirliGoruntu_ANDROID_V2/app/src/main/res/values/endpoint.xml')
+          r=ET.Element('resources')
+          ET.SubElement(r,'string',name='ai_endpoint',translatable='false').text=u.rstrip('/')
+          ET.ElementTree(r).write(p,encoding='utf-8')
+          print('APK sunucu adresi ayarlandı:',u)
+          PY
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK
+        working-directory: SihirliGoruntu_ANDROID_V2
+        run: gradle --no-daemon :app:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SIHIRLI_GORUNTU_MODAL_V2_APK
+          path: SihirliGoruntu_ANDROID_V2/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
