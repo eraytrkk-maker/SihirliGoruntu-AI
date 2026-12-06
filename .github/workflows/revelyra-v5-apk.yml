@@ -1,0 +1,50 @@
+name: REVELYRA V5 Test APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Extract Android project
+        run: unzip -o REVELYRA_V5_TEST.zip
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Bundle two local models and test real photo inference
+        working-directory: Revelyra_V2
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL --retry 3 --max-time 240 'https://huggingface.co/thisismert/real-esrgan-onnx/resolve/main/onnx/realesr-general-x4v3.onnx' -o app/src/main/assets/fast.onnx
+          curl -fL --retry 3 --max-time 240 'https://huggingface.co/thisismert/real-esrgan-onnx/resolve/main/onnx/RealESRGAN_x4plus.onnx' -o app/src/main/assets/detail.onnx
+          python -m pip install 'onnxruntime==1.20.1' 'numpy<2' Pillow
+          python verify_models.py
+          curl -fL --retry 2 'https://raw.githubusercontent.com/xinntao/Real-ESRGAN/master/LICENSE' -o app/src/main/assets/LICENSE-Real-ESRGAN.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REVELYRA_V5_MODEL_CHECKS
+          path: Revelyra_V2/model_checks/
+          if-no-files-found: error
+      - name: Build APK
+        working-directory: Revelyra_V2
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Name APK
+        run: cp Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk REVELYRA_V5_TEST.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REVELYRA_V5_TEST_APK
+          path: REVELYRA_V5_TEST.apk
+          if-no-files-found: error
