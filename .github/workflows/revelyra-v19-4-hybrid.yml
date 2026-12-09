@@ -121,9 +121,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Configure Maven Central fallback
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for p in [Path("settings.gradle"),Path("build.gradle"),Path("app/build.gradle")]:
+              if p.exists():
+                  s=p.read_text()
+                  s=s.replace("mavenCentral()", "maven { url 'https://repo1.maven.org/maven2/' }; mavenCentral()")
+                  p.write_text(s)
+          PY
       - name: Compile Java first
         working-directory: Revelyra_V2
-        run: gradle --no-daemon :app:compileDebugJavaWithJavac
+        run: |
+          for attempt in 1 2 3; do
+            if gradle --no-daemon :app:compileDebugJavaWithJavac; then exit 0; fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          exit 1
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -147,7 +163,12 @@ jobs:
           path: Revelyra_V2/model_checks/
       - name: Build APK
         working-directory: Revelyra_V2
-        run: gradle --no-daemon :app:assembleDebug
+        run: |
+          for attempt in 1 2 3; do
+            if gradle --no-daemon :app:assembleDebug; then exit 0; fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          exit 1
       - run: cp Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk REVELYRA_V19_4_RESTORE.apk
       - uses: actions/upload-artifact@v4
         with:
