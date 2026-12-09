@@ -191,9 +191,14 @@ jobs:
           assert old in html
           html=html.replace(old,old.replace("logo.webp","revelyra_progress.png"),1)
           html=html.replace('Ücretsiz Geliştir','Ücretsiz Netleştir').replace('Ücretsiz geliştir','Ücretsiz netleştir')
-          match=re.search(r'<button\b[^>]*>\s*(?:<[^>]+>\s*)*(?:Ücretsiz\s+)?Netleştir\s*(?:</[^>]+>\s*)*</button>',html,re.I)
-          assert match, "Netlestir button not found"
-          html=html[:match.start()]+"""<button id='subscribeGold' class='gold' style='display:block;margin:12px auto;padding:12px 24px;font-weight:700;border-radius:24px' onclick="show('premiumModal')">♛ Abone Ol</button>"""+html[match.start():]
+          match=next((m for m in re.finditer(r'<button\b[^>]*>.*?</button>',html,re.I|re.S) if re.search(r'Ücretsiz\s+Netleştir',re.sub(r'<[^>]+>','',m.group()),re.I)),None)
+          assert match, "Free Netlestir button not found"
+          free= re.sub(r'Ücretsiz\s+Netleştir','ÜCRETSİZ NETLEŞTİR',match.group(),flags=re.I)
+          opening=free.split('>',1)[0]
+          cls=re.search(r"""class\s*=\s*(['"])(.*?)\1""",opening)
+          classes=cls.group(2) if cls else 'gold'
+          sub="""<button id="subscribeGold" type="button" class="%s" style="display:flex;width:100%%;box-sizing:border-box;flex-direction:column;align-items:center;justify-content:center;gap:4px;margin:0 0 12px;text-align:center;font-weight:700;padding:10px 16px" onclick="show('premiumModal')"><svg width="30" height="23" viewBox="0 0 32 24" aria-hidden="true"><path d="M3 5L9 12L16 2L23 12L29 5L25 20H7Z" fill="#8a5518" stroke="#54320d" stroke-width="1.2"/><path d="M8 22H24" stroke="#54320d" stroke-width="2" stroke-linecap="round"/></svg><span>ABONE OL</span></button>""" % classes
+          html=html[:match.start()]+sub+free+html[match.end():]
           html=html.replace('Aynı motorlar, aynı kalite, sınırsız fotoğraf. Premium yalnızca reklamları kaldırır.','Revelyra Premium · 69,99 TL<br>Aynı motorlar, aynı kalite, sınırsız fotoğraf. Premium reklamları kaldırır.')
           p.write_text(html)
 
