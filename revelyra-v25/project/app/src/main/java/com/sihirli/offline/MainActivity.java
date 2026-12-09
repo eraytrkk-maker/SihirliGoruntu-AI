@@ -64,8 +64,8 @@ public class MainActivity extends Activity {
    Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".camera",pendingCapture);
    Intent intent=new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
     .putExtra(MediaStore.EXTRA_OUTPUT,uri)
-    .setClipData(ClipData.newRawUri("Revelyra",uri))
     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+   intent.setClipData(ClipData.newRawUri("Revelyra",uri));
    startActivityForResult(intent,CAPTURE_PHOTO);
   }catch(IOException|RuntimeException e){
    if(pendingCapture!=null)pendingCapture.delete();
