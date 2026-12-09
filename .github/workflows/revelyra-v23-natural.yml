@@ -1,0 +1,152 @@
+name: REVELYRA V23 NATURAL
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: unzip -o REVELYRA_V21_HYBRID.zip
+      - name: Apply V23 natural restoration
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("app/src/main/java/com/sihirli/offline")
+          p=root/"Engine.java"
+          s=p.read_text()
+          def rep(s,a,b):
+           assert s.count(a)==1,a
+           return s.replace(a,b)
+          s=rep(s,"float a2=HybridPixels.faceWeight(x,y,op[i]);fp[i]=(Math.round(a2*255)<<24)|(fp[i]&0xffffff);","""float a2=HybridPixels.faceWeight(x,y,op[i]);
+              float eye=Math.max(HybridPixels.mouthWeight(x,y,193,240,43,27),HybridPixels.mouthWeight(x,y,319,240,43,27));
+              int original=op[i];
+              float detail=HybridPixels.lum(original)-(HybridPixels.lum(op[y*512+Math.max(0,x-1)])+HybridPixels.lum(op[y*512+Math.min(511,x+1)])+HybridPixels.lum(op[Math.max(0,y-1)*512+x])+HybridPixels.lum(op[Math.min(511,y+1)*512+x]))*.25f;
+              int natural=HybridPixels.sharpen(original,detail,0.65f);
+              int restored=HybridPixels.mix(fp[i],natural,eye);
+              fp[i]=(Math.round(Math.max(a2,eye)*255)<<24)|(restored&0xffffff);""")
+          s=rep(s,"oc.drawBitmap(mouth,inverse,paint);","oc.drawBitmap(mouth,inverse,paint);")
+          s=rep(s,"Bitmap blended=Bitmap.createBitmap(fp,512,512,Bitmap.Config.ARGB_8888);","Bitmap blended=Bitmap.createBitmap(fp,512,512,Bitmap.Config.ARGB_8888);")
+          # After mouth restoration, use original-space localized skin correction on aligned crop,
+          # exclude eyes, lips and hair using skin and geometric gates.
+          s=rep(s,"accepted.add(new Rect(box));faceCount++;","""Bitmap cleaned=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);
+             try{
+              Canvas dc=new Canvas(cleaned);dc.drawBitmap(output,align,paint);
+              int[] pixels=new int[512*512];cleaned.getPixels(pixels,0,512,0,0,512,512);
+              int[] corrected=pixels.clone();
+              for(int yy=145;yy<405;yy++)for(int xx=100;xx<412;xx++){
+               int i=yy*512+xx;
+               float protect=Math.max(HybridPixels.mouthWeight(xx,yy,mx,my,rx,ry),Math.max(HybridPixels.mouthWeight(xx,yy,193,240,48,37),HybridPixels.mouthWeight(xx,yy,319,240,48,37)));
+               if(protect>.1f)continue;
+               float oval=HybridPixels.clamp(1f-((xx-256)/160f)*((xx-256)/160f)-((yy-280)/155f)*((yy-280)/155f));
+               corrected[i]=HybridPixels.cleanSpot(pixels,i,512,oval);
+              }
+              for(int i=0;i<corrected.length;i++)corrected[i]=(corrected[i]==pixels[i]?0:0xff000000)|(corrected[i]&0xffffff);
+              cleaned.setPixels(corrected,0,512,0,0,512,512);
+              new Canvas(output).drawBitmap(cleaned,inverse,paint);
+             }finally{cleaned.recycle();}
+             accepted.add(new Rect(box));faceCount++;""")
+          # mx/my are declared inside the blending try; use original-space fixed eye alignment and protect central lips in the cleanup independently.
+          s=s.replace("HybridPixels.mouthWeight(xx,yy,mx,my,rx,ry)","HybridPixels.mouthWeight(xx,yy,256,350,82,27)")
+          p.write_text(s)
+          p=root/"HybridPixels.java"
+          s=p.read_text()
+          s=rep(s,"float dx=(x-256)/126f,dy=(y-263)/104f;","float dx=(x-256)/152f,dy=(y-270)/145f;")
+          s=rep(s,"float upper=clamp((y-185)/28f),lower=clamp((350-y)/30f);","float upper=clamp((y-145)/30f),lower=clamp((415-y)/35f);")
+          s=rep(s,"return .92f*oval*upper*lower*Math.max(.4f+.6f*skin,.95f*eyes);","return .88f*oval*upper*lower*Math.max(.25f+.75f*skin,.95f*eyes)*(1f-.98f*mouthWeight(x,y,256,350,75,30));")
+          s=rep(s," static float toothConfidence", """ static int sharpen(int c,float detail,float gain){
+            float d=Math.max(-12f,Math.min(12f,detail*gain));
+            return rgb(ch(c,16)+d,ch(c,8)+d,ch(c,0)+d);
+           }
+           static int cleanSpot(int[] p,int i,int w,float mask){
+            int c=p[i];float r=ch(c,16),g=ch(c,8),b=ch(c,0);
+            if(mask<.15f||r-g<8||r-b<10||lum(c)<85)return c;
+            int[] offsets={-4,4,-4*w,4*w,-3*w-3,-3*w+3,3*w-3,3*w+3};
+            float rr=0,gg=0,bb=0;int n=0;
+            for(int o:offsets){int q=p[i+o];if(lum(q)<85||ch(q,16)-ch(q,0)<8)continue;rr+=ch(q,16);gg+=ch(q,8);bb+=ch(q,0);n++;}
+            if(n<6)return c;rr/=n;gg/=n;bb/=n;
+            float redness=(r-g)-(rr-gg), darkness=(rr*.299f+gg*.587f+bb*.114f)-lum(c);
+            if(redness<7||darkness>24||darkness< -20)return c;
+            float a=clamp((redness-7)/17f)*mask*.85f;
+            return mix(c,rgb(rr,gg,bb),a);
+           }
+           static float toothConfidence""")
+          p.write_text(s)
+          p=Path("app/src/main/assets/index.html")
+          s=p.read_text()
+          s=rep(s,"function onRetouched(a,message){busy=false;retouchRunning=false;retouchDirty=false;hide('progress');hide('retouchModal');$('after').src=a;buildFilters(a);applyEffect();page('result');$('retouchStatus').textContent=message;toast(message)}","""function onRetouched(a,message){hide('progress');const modal=$('retouchModal');$('retouchStatus').textContent=message;
+           const finish=()=>{modal.classList.remove('retouch-exit');hide('retouchModal');$('after').src=a;buildFilters(a);applyEffect();page('result');$('after').classList.add('result-flash');setTimeout(()=>$('after').classList.remove('result-flash'),500);busy=false;retouchRunning=false;retouchDirty=false;toast(message)};
+           if(modal.hidden){finish();return}modal.classList.add('retouch-exit');setTimeout(finish,520)}""")
+          s=rep(s,"</style></head>","""#retouchModal.retouch-exit{pointer-events:none;animation:retouchFade .52s ease both}#retouchModal.retouch-exit>section{animation:retouchSlide .52s cubic-bezier(.4,0,.2,1) both}#after.result-flash{animation:resultGlow .5s ease-out}@keyframes retouchFade{to{background:transparent}}@keyframes retouchSlide{0%{transform:translateY(0);opacity:1}25%{box-shadow:0 0 25px #d9b78488}100%{transform:translateY(100%);opacity:0}}@keyframes resultGlow{from{opacity:.7}to{opacity:1}}</style></head>""")
+          p.write_text(s)
+          p=Path("app/build.gradle")
+          s=p.read_text().replace("versionCode 29","versionCode 31").replace("versionName '21 HYBRID'","versionName '23 NATURAL'")
+          p.write_text(s)
+          PY
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Use preinstalled Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$MANAGER"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          if [ ! -d "$SDK/platforms/android-35" ] || [ ! -d "$SDK/build-tools/35.0.0" ]; then
+            set +o pipefail
+            yes | "$MANAGER" --sdk_root="$SDK" --licenses >/dev/null
+            set -o pipefail
+            "$MANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          test -f "$SDK/platforms/android-35/android.jar"
+          test -x "$SDK/build-tools/35.0.0/aapt2"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android Java before model downloads
+        working-directory: Revelyra_V2
+        run: gradle --no-daemon :app:compileDebugJavaWithJavac
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download and export models
+        working-directory: Revelyra_V2
+        run: |
+          python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install spandrel==0.4.1 onnx==1.17.0 onnxruntime==1.20.1 'numpy<2' Pillow
+          curl -fL --retry 3 https://github.com/cszn/KAIR/releases/download/v1.0/BSRGAN.pth -o BSRGAN.pth
+          python export_bsrgan.py
+          curl -fL --retry 3 'https://huggingface.co/thisismert/real-esrgan-onnx/resolve/main/onnx/realesr-general-x4v3.onnx' -o app/src/main/assets/fast.onnx
+          curl -fL --retry 3 'https://huggingface.co/sidkonduru/gfpgan-v1.4-onnx/resolve/3777aaa/gfpgan14-fp16.onnx' -o app/src/main/assets/face.onnx
+          curl -fL https://raw.githubusercontent.com/cszn/BSRGAN/main/LICENSE -o app/src/main/assets/LICENSE-BSRGAN.txt
+          curl -fL https://raw.githubusercontent.com/TencentARC/GFPGAN/master/LICENSE -o app/src/main/assets/LICENSE-GFPGAN.txt
+          curl -fL https://raw.githubusercontent.com/xinntao/Real-ESRGAN/master/LICENSE -o app/src/main/assets/LICENSE-Real-ESRGAN.txt
+          python verify_models.py
+          python verify_face.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: V23_MODEL_CHECKS
+          path: Revelyra_V2/model_checks/
+      - name: Test hybrid pixel logic
+        working-directory: Revelyra_V2
+        run: |
+          javac -d /tmp/revelyra-check app/src/main/java/com/sihirli/offline/HybridPixels.java tests/HybridCheck.java
+          java -cp /tmp/revelyra-check com.sihirli.offline.HybridCheck
+      - name: Build APK
+        working-directory: Revelyra_V2
+        run: gradle --no-daemon :app:assembleDebug
+      - run: cp Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk REVELYRA_V23_NATURAL.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REVELYRA_V23_NATURAL_APK
+          path: REVELYRA_V23_NATURAL.apk
+          if-no-files-found: error
