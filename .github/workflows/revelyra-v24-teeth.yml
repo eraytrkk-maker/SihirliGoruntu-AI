@@ -1,0 +1,74 @@
+name: REVELYRA V24 TEETH
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: unzip -o REVELYRA_V21_HYBRID.zip
+      - name: Improve teeth restoration
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("app/src/main/java/com/sihirli/offline")
+          p=root/"HybridPixels.java"
+          s=p.read_text()
+          start=s.index(" static float toothConfidence")
+          s=s[:start]+""" static float toothConfidence(int c){
+            float r=ch(c,16),g=ch(c,8),b=ch(c,0),y=lum(c);
+            return clamp((y-85)/65)*clamp((30-(r-g))/18)*clamp((85-(r-b))/35)*clamp((g-b+12)/20);
+           }
+           static int whiten(int c,int percent,float mask){
+            float a=clamp(percent/100f)*clamp(mask)*toothConfidence(c);
+            if(a<=0)return c;
+            float r=ch(c,16),g=ch(c,8),b=ch(c,0),y=lum(c);
+            float yellow=Math.max(0,(r+g)*.5f-b);
+            float correction=Math.min(42,yellow*.82f)*a;
+            float lift=Math.min(9,Math.max(0,225-y)*.07f)*a;
+            return rgb(r-correction*.114f+lift,g-correction*.114f+lift,b+correction*.886f+lift);
+           }
+          }
+          """
+          p.write_text(s)
+          p=root/"MainActivity.java"
+          s=p.read_text()
+          a=s.index("try{Retouch.Output white=Retouch.apply(out,")
+          b=s.index("desc=",a)
+          p.write_text(s[:a]+s[b:])
+          p=Path("app/build.gradle")
+          p.write_text(p.read_text().replace("versionCode 29","versionCode 32").replace("versionName '21 HYBRID'","versionName '24 TEETH'"))
+          PY
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download models
+        working-directory: Revelyra_V2
+        run: |
+          python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install spandrel==0.4.1 onnx==1.17.0 onnxruntime==1.20.1 'numpy<2' Pillow
+          curl -fL --retry 3 https://github.com/cszn/KAIR/releases/download/v1.0/BSRGAN.pth -o BSRGAN.pth
+          python export_bsrgan.py
+          curl -fL --retry 3 'https://huggingface.co/thisismert/real-esrgan-onnx/resolve/main/onnx/realesr-general-x4v3.onnx' -o app/src/main/assets/fast.onnx
+          curl -fL --retry 3 'https://huggingface.co/sidkonduru/gfpgan-v1.4-onnx/resolve/3777aaa/gfpgan14-fp16.onnx' -o app/src/main/assets/face.onnx
+          python verify_models.py
+          python verify_face.py
+      - name: Build APK
+        working-directory: Revelyra_V2
+        run: gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REVELYRA_V24_TEETH_APK
+          path: Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
