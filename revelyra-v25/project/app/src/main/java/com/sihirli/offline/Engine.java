@@ -1,0 +1,89 @@
+package com.sihirli.offline;
+import android.content.Context;
+import android.graphics.*;
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.face.*;
+import java.util.concurrent.TimeUnit;
+import ai.onnxruntime.*;
+import java.io.*;
+import java.net.*;
+import java.nio.*;
+import java.util.*;
+
+final class Engine implements AutoCloseable {
+ interface Status { void show(String s); }
+ final Context ctx; final OrtEnvironment env=OrtEnvironment.getEnvironment(); final Status status;
+ static OrtSession cachedSr,cachedFace; static String cachedSrName=""; long srMillis,faceMillis; OrtSession sr,face; boolean detailed; final boolean restoreFaces; int photoInputCap=768; float originalWeight=.12f; volatile boolean cancelled; int faceCount=0;
+ Engine(Context c, boolean detail, boolean faces, Status s) throws Exception {this(c,detail,faces,s,false);}
+ Engine(Context c, boolean detail, boolean faces, Status s,boolean natural) throws Exception {ctx=c;status=s;detailed=detail; restoreFaces=faces;  }
+ synchronized static void releaseCache(){if(cachedSr!=null)try{cachedSr.close();}catch(Exception ignored){}if(cachedFace!=null)try{cachedFace.close();}catch(Exception ignored){}cachedSr=null;cachedFace=null;cachedSrName="";}
+ OrtSession shared(String name)throws Exception{synchronized(Engine.class){if(name.equals("face.onnx")){if(cachedFace==null)cachedFace=open(model(name,null));return cachedFace;}if(cachedSr==null||!name.equals(cachedSrName)){if(cachedSr!=null)cachedSr.close();cachedSr=null;cachedSr=open(model(name,null));cachedSrName=name;}return cachedSr;}}
+ OrtSession open(File f) throws Exception {try(OrtSession.SessionOptions o=new OrtSession.SessionOptions()){o.setIntraOpNumThreads(Math.max(1,Math.min(6,Runtime.getRuntime().availableProcessors())));o.setInterOpNumThreads(1);o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);return env.createSession(f.getAbsolutePath(),o);}}
+ File model(String name,String ignored) throws Exception {
+  File f=new File(ctx.getFilesDir(),"v15_"+name); if(f.exists()&&f.length()>1000000)return f;
+  File tmp=new File(ctx.getFilesDir(),"v15_"+name+".part");
+  try {status.show("Görüntü motoru hazırlanıyor • %2"); try(InputStream in=ctx.getAssets().open(name);OutputStream out=new FileOutputStream(tmp)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){check();out.write(b,0,n);}} if(tmp.length()<1000000||!tmp.renameTo(f))throw new IOException("Yerleşik motor dosyası geçersiz");return f;}finally{if(tmp.exists())tmp.delete();}
+ }
+ void check() throws IOException {if(cancelled||Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");}
+ Bitmap run(OrtSession session,Bitmap in,boolean isFace)throws Exception{check();int w=in.getWidth(),h=in.getHeight(),n=w*h;int[] px=new int[n];in.getPixels(px,0,w,0,0,w,h);float[] data=new float[n*3];for(int i=0;i<n;i++){int p=px[i];data[i]=norm((p>>16)&255,isFace);data[n+i]=norm((p>>8)&255,isFace);data[2*n+i]=norm(p&255,isFace);}String key=session.getInputNames().iterator().next();try(OnnxTensor t=OnnxTensor.createTensor(env,FloatBuffer.wrap(data),new long[]{1,3,h,w});OrtSession.Result r=session.run(Collections.singletonMap(key,t))){OnnxTensor out=(OnnxTensor)r.get(0);long[] sh=((TensorInfo)out.getInfo()).getShape();if(sh.length!=4||sh[0]!=1||sh[1]!=3||sh[2]<=0||sh[3]<=0)throw new IOException("Motor tensör boyutu geçersiz");int oh=(int)sh[2],ow=(int)sh[3],z=ow*oh;FloatBuffer buf=out.getFloatBuffer();int[] result=new int[z];for(int i=0;i<z;i++){if(!Float.isFinite(buf.get(i))||!Float.isFinite(buf.get(z+i))||!Float.isFinite(buf.get(2*z+i)))throw new IOException("Motor geçersiz piksel üretti");result[i]=0xff000000|(rgb(buf.get(i),isFace)<<16)|(rgb(buf.get(z+i),isFace)<<8)|rgb(buf.get(2*z+i),isFace);}return Bitmap.createBitmap(result,ow,oh,Bitmap.Config.ARGB_8888);}}
+ static float norm(int x,boolean face){return face?x/127.5f-1:x/255f;}static int rgb(float x,boolean face){return Math.max(0,Math.min(255,Math.round((face?(x+1)*.5f:x)*255)));}
+ static Bitmap scale(Bitmap b,int w,int h){return Bitmap.createScaledBitmap(b,Math.max(1,w),Math.max(1,h),true);}
+ Bitmap enhance(Bitmap src,int tw,int th,boolean video)throws Exception {
+  long srStart=android.os.SystemClock.elapsedRealtime(); check(); if(!video){status.show("Fotoğraf inceleniyor • %3");detailed=HybridPixels.useHeavy(src.getWidth(),src.getHeight(),detailScore(src));photoInputCap=detailed?768:640;} sr=shared(detailed?"bsrgan.onnx":"fast.onnx"); status.show("Motor hazır • %5"); int maxInput=video?Math.max(2,Math.min(256,(Math.max(tw,th)+3)/4)):photoInputCap;
+  double k=Math.min(1.0,maxInput/(double)Math.max(src.getWidth(),src.getHeight()));
+  Bitmap small=scale(src,(int)Math.round(src.getWidth()*k),(int)Math.round(src.getHeight()*k));
+  int w=small.getWidth(),h=small.getHeight(); Bitmap out=Bitmap.createBitmap(tw,th,Bitmap.Config.ARGB_8888);
+  Canvas c=new Canvas(out);Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);int tile=detailed?224:192,pad=detailed?16:16,total=((w+tile-1)/tile)*((h+tile-1)/tile),done=0;
+  try {for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){check();int x1=Math.max(0,x-pad),y1=Math.max(0,y-pad),x2=Math.min(w,x+tile+pad),y2=Math.min(h,y+tile+pad);Bitmap patch=Bitmap.createBitmap(small,x1,y1,x2-x1,y2-y1);Bitmap big=null;try{big=run(sr,patch,false);if(big.getWidth()!=patch.getWidth()*4||big.getHeight()!=patch.getHeight()*4)throw new IOException("Motor çıktı boyutu geçersiz");int rw=Math.min(tile,w-x),rh=Math.min(tile,h-y);c.drawBitmap(big,new Rect((x-x1)*4,(y-y1)*4,(x-x1+rw)*4,(y-y1+rh)*4),new Rect(Math.round(x*tw/(float)w),Math.round(y*th/(float)h),Math.round((x+rw)*tw/(float)w),Math.round((y+rh)*th/(float)h)),p);}finally{if(patch!=small)patch.recycle();if(big!=null)big.recycle();}done++;if(!video)status.show("Görüntü işleniyor • %"+Math.round(100f*done/total)+" ("+done+"/"+total+")");}
+   float weight=video?.15f:originalWeight;
+   if(weight>0){p.setAlpha(Math.round(weight*255));c.drawBitmap(src,null,new Rect(0,0,tw,th),p);}
+   if(!video)preserveTexture(src,out);srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video && restoreFaces){long fs=android.os.SystemClock.elapsedRealtime();restore(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
+   return out;
+  }catch(Exception|Error ex){out.recycle();throw ex;}finally{if(small!=src)small.recycle();}
+ }
+ Bitmap natural(Bitmap src)throws Exception {
+  int w=src.getWidth(),h=src.getHeight();Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] prev=new int[w],cur=new int[w],next=new int[w],dst=new int[w];
+  try{src.getPixels(cur,0,w,0,0,w,1);System.arraycopy(cur,0,prev,0,w);for(int y=0;y<h;y++){check();src.getPixels(next,0,w,0,Math.min(h-1,y+1),w,1);NaturalPixels.row(prev,cur,next,dst);out.setPixels(dst,0,w,0,y,w,1);int[] t=prev;prev=cur;cur=next;next=t;if(y%128==0)status.show("Doğal doku korunuyor • %"+Math.round(100f*y/h));}if(restoreFaces)restore(src,out);return out;}catch(Exception|Error e){out.recycle();throw e;}
+ }
+ void restore(Bitmap source,Bitmap output)throws Exception {
+  check();status.show("Yüzler algılanıyor • %90");
+  float k=Math.min(1f,1024f/Math.max(source.getWidth(),source.getHeight()));
+  Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
+  List<Face> found;
+  FaceDetector detector=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).setMinFaceSize(.05f).build());
+  int pw=probe.getWidth(),ph=probe.getHeight();
+  try{found=Tasks.await(detector.process(InputImage.fromBitmap(probe,0)),30,TimeUnit.SECONDS);}finally{detector.close();if(probe!=source)probe.recycle();}
+  found.sort((a,b)->Long.compare((long)b.getBoundingBox().width()*b.getBoundingBox().height(),(long)a.getBoundingBox().width()*a.getBoundingBox().height()));
+  List<Rect> accepted=new ArrayList<>();
+  for(Face f:found){check();if(faceCount>=1)break;
+   Rect box=f.getBoundingBox(); boolean duplicate=false;for(Rect prev:accepted){Rect overlap=new Rect(box);if(overlap.intersect(prev)){double area=(double)overlap.width()*overlap.height();double smaller=Math.min((double)box.width()*box.height(),(double)prev.width()*prev.height());if(smaller>0&&area/smaller>.55){duplicate=true;break;}}}if(duplicate)continue;
+   FaceLandmark a=f.getLandmark(FaceLandmark.LEFT_EYE),b=f.getLandmark(FaceLandmark.RIGHT_EYE);if(a==null||b==null)continue;
+   PointF l=a.getPosition(),r=b.getPosition();if(l.x>r.x){PointF t=l;l=r;r=t;}
+   float sx=output.getWidth()/(float)pw,sy=output.getHeight()/(float)ph;
+   float[] from={l.x*sx,l.y*sy,r.x*sx,r.y*sy};
+   if(Math.hypot(from[2]-from[0],from[3]-from[1])<8)continue;
+   Matrix align=new Matrix();if(!align.setPolyToPoly(from,0,new float[]{192.98f,239.95f,318.90f,240.19f},0,2))continue;
+   Matrix inverse=new Matrix();if(!align.invert(inverse))continue;
+   if(face==null){status.show("Yüz motoru yükleniyor • %92");face=shared("face.onnx");}
+   Bitmap crop=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888),fixed=null;
+   try{Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Canvas cc=new Canvas(crop);cc.drawColor(Color.GRAY);Matrix sourceAlign=new Matrix();sourceAlign.setScale(output.getWidth()/(float)source.getWidth(),output.getHeight()/(float)source.getHeight());sourceAlign.postConcat(align);cc.drawBitmap(source,sourceAlign,paint);status.show("GFPGAN yüz restorasyonu • "+(faceCount+1));fixed=run(face,crop,true);check();if(fixed.getWidth()!=512||fixed.getHeight()!=512)throw new IOException("GFPGAN çıktı boyutu geçersiz");
+    if(!fixed.isMutable()){Bitmap immutableFace=fixed;fixed=immutableFace.copy(Bitmap.Config.ARGB_8888,true);if(fixed==null){fixed=immutableFace;throw new IOException("Yüz tamponu oluşturulamadı");}immutableFace.recycle();}Canvas mouthCanvas=new Canvas(fixed);Paint mouthPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Bitmap mouthOriginal=crop.copy(Bitmap.Config.ARGB_8888,true);Paint mouthMask=new Paint(Paint.ANTI_ALIAS_FLAG);mouthMask.setShader(new RadialGradient(256,350,90,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0f,.65f,1f},Shader.TileMode.CLAMP));mouthMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));Canvas mouthLayer=new Canvas(mouthOriginal);mouthLayer.drawRect(0,0,512,512,mouthMask);mouthCanvas.drawBitmap(mouthOriginal,0,0,mouthPaint);mouthOriginal.recycle();
+Bitmap blended=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);try{Canvas bc=new Canvas(blended);bc.drawBitmap(fixed,0,0,paint); // Retain original mouth details with a feathered mask.
+    FaceLandmark ml=f.getLandmark(FaceLandmark.MOUTH_LEFT),mr=f.getLandmark(FaceLandmark.MOUTH_RIGHT),mb=f.getLandmark(FaceLandmark.MOUTH_BOTTOM);
+    if(ml!=null&&mr!=null&&mb!=null){float[] m={ml.getPosition().x*sx,ml.getPosition().y*sy,mr.getPosition().x*sx,mr.getPosition().y*sy,mb.getPosition().x*sx,mb.getPosition().y*sy};align.mapPoints(m);float cx=(m[0]+m[2]+m[4])/3,cy=(m[1]+m[3]+m[5])/3,rx=Math.max(20,Math.abs(m[2]-m[0])*.8f),ry=Math.max(14,Math.abs(m[5]-(m[1]+m[3])/2)*2.2f);Bitmap mouth=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);try{Canvas mc=new Canvas(mouth);mc.drawBitmap(crop,0,0,paint);paint.setShader(new RadialGradient(0,0,1,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.58f,1},Shader.TileMode.CLAMP));Matrix mm=new Matrix();mm.setScale(rx,ry);mm.postTranslate(cx,cy);paint.getShader().setLocalMatrix(mm);paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));mc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);bc.drawBitmap(mouth,0,0,paint);}finally{mouth.recycle();}}
+    paint.setShader(new RadialGradient(256,285,190,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(150);new Canvas(output).drawBitmap(blended,inverse,paint);}finally{blended.recycle();}accepted.add(new Rect(box));faceCount++;
+   }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
+  }
+  status.show(faceCount>0?"GFPGAN: "+faceCount+" yüz işlendi":"Yüz restorasyonu: uygun yüz bulunamadı");
+ }
+ void preserveTexture(Bitmap src,Bitmap out)throws IOException{
+ int w=out.getWidth(),h=out.getHeight();Bitmap ref=scale(src,w,h);
+ int[] a=new int[w],b=new int[w];try{for(int y=0;y<h;y++){check();ref.getPixels(a,0,w,0,y,w,1);out.getPixels(b,0,w,0,y,w,1);
+ for(int x=0;x<w;x++){int c=a[x];float dark=Math.max(0,Math.min(1,(105-luma(c))/75f));float t=.65f*dark;b[x]=0xff000000|(mix((b[x]>>16)&255,(c>>16)&255,t)<<16)|(mix((b[x]>>8)&255,(c>>8)&255,t)<<8)|mix(b[x]&255,c&255,t);}
+ out.setPixels(b,0,w,0,y,w,1);}}finally{if(ref!=src)ref.recycle();}}
+ static float detailScore(Bitmap src){int w=src.getWidth(),h=src.getHeight(),step=Math.max(1,Math.min(w,h)/128);long sum=0,n=0;for(int y=step;y<h;y+=step)for(int x=step;x<w;x+=step){int v=luma(src.getPixel(x,y));sum+=Math.abs(v-luma(src.getPixel(x-step,y)))+Math.abs(v-luma(src.getPixel(x,y-step)));n+=2;}return n==0?0:sum/(float)n;}
+static int luma(int c){return (77*((c>>16)&255)+150*((c>>8)&255)+29*(c&255))>>8;}
+ static int mix(int a,int b,float weight){return Math.round(a+(b-a)*weight);}
+ public void close(){face=null;sr=null;}
+}
