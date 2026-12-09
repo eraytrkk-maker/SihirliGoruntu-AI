@@ -27,6 +27,12 @@ jobs:
               assert old in s or new in s,old
               s=s.replace(old,new)
           p.write_text(s)
+          p=Path("app/src/main/java/com/sihirli/offline/Retouch.java")
+          s=p.read_text()
+          old="getPixels(mp,0,rw,0,0,y-t,rw,1)"
+          new="getPixels(mp,0,rw,0,y-t,rw,1)"
+          assert old in s or new in s, "Retouch mask pixel call not found"
+          p.write_text(s.replace(old,new))
           PY
       - uses: actions/setup-java@v5
         with:
