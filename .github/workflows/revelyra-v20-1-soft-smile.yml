@@ -1,0 +1,109 @@
+name: REVELYRA V20.1 SOFT SMILE
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: unzip -o REVELYRA_V20_1_HYBRID.zip
+      - name: Apply V20.1 teeth and transition improvements
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("app/src/main/java/com/sihirli/offline")
+          def edit(p,a,b):
+           s=p.read_text()
+           assert s.count(a)==1,(str(p),a)
+           p.write_text(s.replace(a,b))
+          p=root/"HybridPixels.java"
+          edit(p,"return clamp((y-65)/45)*clamp((43-(r-g))/23)*clamp((65-(r-b))/25)*clamp((g-b+25)/25);","return clamp((y-75)/55)*clamp((45-(r-g))/23)*clamp((110-(r-b))/32)*clamp((g-b+25)/25)*clamp((g/r-.56f)/.20f);")
+          edit(p,"float lift=Math.max(0,235-y)*.25f;return rgb(r+a*((y-r)*.65f+lift),g+a*((y-g)*.65f+lift),b+a*((y-b)*.85f+lift));","float lift=Math.max(0,235-y)*.23f;return rgb(r+a*((y-r)*.90f+lift),g+a*((y-g)*.90f+lift),b+a*((y-b)*.98f+lift));")
+          p=root/"Retouch.java"
+          edit(p,"path.computeBounds(bb,true);int l=","path.computeBounds(bb,true);float fringe=manual?0:Math.max(1f,Math.min(4f,bb.height()*.075f));bb.inset(-fringe,-fringe);int l=")
+          edit(p,"c.drawPath(path,paint);int[] mp=","c.drawPath(path,paint);if(fringe>0){paint.setStyle(Paint.Style.STROKE);paint.setStrokeJoin(Paint.Join.ROUND);paint.setStrokeWidth(fringe*2);paint.setAlpha(145);c.drawPath(path,paint);paint.setAlpha(255);paint.setStyle(Paint.Style.FILL);}int[] mp=")
+          p=Path("app/src/main/assets/index.html")
+          edit(p,"function onRetouched(a,message){busy=false;retouchRunning=false;retouchDirty=false;hide('progress');hide('retouchModal');$('after').src=a;buildFilters(a);applyEffect();page('result');$('retouchStatus').textContent=message;toast(message)}","""function onRetouched(a,message){
+           const finish=()=>{busy=false;retouchRunning=false;retouchDirty=false;hide('progress');hide('retouchModal');$('after').src=a;buildFilters(a);applyEffect();page('result');$('retouchStatus').textContent=message;toast(message)};
+           if(!Element.prototype.animate||window.matchMedia('(prefers-reduced-motion: reduce)').matches){finish();return}
+           const progress=$('progress'),modal=$('retouchModal'),sheet=modal.querySelector('section'),after=$('after');
+           const preload=new Image();let started=false;
+           const transition=()=>{if(started)return;started=true;
+           $('progressText').textContent='✓ Rötuş tamamlandı';
+           progress.animate([{opacity:1},{opacity:0}],{duration:300,easing:'ease-in-out',fill:'forwards'});
+           setTimeout(()=>{hide('progress');progress.getAnimations().forEach(x=>x.cancel());
+           if(!modal.hidden&&sheet){sheet.animate([{transform:'translateY(0)',opacity:1},{transform:'translateY(105%)',opacity:0}],{duration:380,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'});modal.animate([{opacity:1},{opacity:0}],{duration:380,fill:'forwards'});}
+           setTimeout(()=>{finish();if(sheet)sheet.getAnimations().forEach(x=>x.cancel());modal.getAnimations().forEach(x=>x.cancel());after.animate([{opacity:0.65},{opacity:1}],{duration:300,easing:'ease-out'});},380);
+           },300);
+           };
+           preload.onload=transition;preload.onerror=transition;preload.src=a;setTimeout(transition,1200);
+          }""")
+          PY
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Use preinstalled Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$MANAGER"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          if [ ! -d "$SDK/platforms/android-35" ] || [ ! -d "$SDK/build-tools/35.0.0" ]; then
+            set +o pipefail
+            yes | "$MANAGER" --sdk_root="$SDK" --licenses >/dev/null
+            set -o pipefail
+            "$MANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          test -f "$SDK/platforms/android-35/android.jar"
+          test -x "$SDK/build-tools/35.0.0/aapt2"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android Java before model downloads
+        working-directory: Revelyra_V2
+        run: gradle --no-daemon :app:compileDebugJavaWithJavac
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download and export models
+        working-directory: Revelyra_V2
+        run: |
+          python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install spandrel==0.4.1 onnx==1.17.0 onnxruntime==1.20.1 'numpy<2' Pillow
+          curl -fL --retry 3 https://github.com/cszn/KAIR/releases/download/v1.0/BSRGAN.pth -o BSRGAN.pth
+          python export_bsrgan.py
+          curl -fL --retry 3 'https://huggingface.co/thisismert/real-esrgan-onnx/resolve/main/onnx/realesr-general-x4v3.onnx' -o app/src/main/assets/fast.onnx
+          curl -fL --retry 3 'https://huggingface.co/sidkonduru/gfpgan-v1.4-onnx/resolve/3777aaa/gfpgan14-fp16.onnx' -o app/src/main/assets/face.onnx
+          curl -fL https://raw.githubusercontent.com/cszn/BSRGAN/main/LICENSE -o app/src/main/assets/LICENSE-BSRGAN.txt
+          curl -fL https://raw.githubusercontent.com/TencentARC/GFPGAN/master/LICENSE -o app/src/main/assets/LICENSE-GFPGAN.txt
+          curl -fL https://raw.githubusercontent.com/xinntao/Real-ESRGAN/master/LICENSE -o app/src/main/assets/LICENSE-Real-ESRGAN.txt
+          python verify_models.py
+          python verify_face.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: V20_1_SOFT_SMILE_MODEL_CHECKS
+          path: Revelyra_V2/model_checks/
+      - name: Test hybrid pixel logic
+        working-directory: Revelyra_V2
+        run: |
+          javac -d /tmp/revelyra-check app/src/main/java/com/sihirli/offline/HybridPixels.java tests/HybridCheck.java
+          java -cp /tmp/revelyra-check com.sihirli.offline.HybridCheck
+      - name: Build APK
+        working-directory: Revelyra_V2
+        run: gradle --no-daemon :app:assembleDebug
+      - run: cp Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk REVELYRA_V20_1_SOFT_SMILE.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REVELYRA_V20_1_SOFT_SMILE_APK
+          path: REVELYRA_V20_1_SOFT_SMILE.apk
+          if-no-files-found: error
