@@ -1,0 +1,184 @@
+name: REVELYRA V20.1 PEARL
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: unzip -o REVELYRA_V20_1_HYBRID.zip
+      - name: Apply V20.1 teeth and transition improvements
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root=Path("app/src/main/java/com/sihirli/offline")
+          def edit(p,a,b):
+           s=p.read_text()
+           assert s.count(a)==1,(str(p),a)
+           p.write_text(s.replace(a,b))
+          p=root/"HybridPixels.java"
+          edit(p,"return clamp((y-65)/45)*clamp((43-(r-g))/23)*clamp((65-(r-b))/25)*clamp((g-b+25)/25);","return clamp((y-75)/55)*clamp((45-(r-g))/23)*clamp((110-(r-b))/32)*clamp((g-b+25)/25)*clamp((g/r-.56f)/.20f);")
+          edit(p,"float lift=Math.max(0,235-y)*.25f;return rgb(r+a*((y-r)*.65f+lift),g+a*((y-g)*.65f+lift),b+a*((y-b)*.85f+lift));","float lift=Math.max(0,235-y)*.23f;return rgb(r+a*((y-r)*.90f+lift),g+a*((y-g)*.90f+lift),b+a*((y-b)*.98f+lift));")
+          p=root/"Retouch.java"
+          edit(p,"path.computeBounds(bb,true);int l=","path.computeBounds(bb,true);float fringe=manual?0:Math.max(1f,Math.min(4f,bb.height()*.075f));bb.inset(-fringe,-fringe);int l=")
+          edit(p,"c.drawPath(path,paint);int[] mp=","c.drawPath(path,paint);if(fringe>0){paint.setStyle(Paint.Style.STROKE);paint.setStrokeJoin(Paint.Join.ROUND);paint.setStrokeWidth(fringe*2);paint.setAlpha(145);c.drawPath(path,paint);paint.setAlpha(255);paint.setStyle(Paint.Style.FILL);}int[] mp=")
+          p=Path("app/src/main/assets/index.html")
+          edit(p,"function onRetouched(a,message){busy=false;retouchRunning=false;retouchDirty=false;hide('progress');hide('retouchModal');$('after').src=a;buildFilters(a);applyEffect();page('result');$('retouchStatus').textContent=message;toast(message)}","""function onRetouched(a,message){
+           const finish=()=>{busy=false;retouchRunning=false;retouchDirty=false;hide('progress');hide('retouchModal');$('after').src=a;buildFilters(a);applyEffect();page('result');$('retouchStatus').textContent=message;toast(message)};
+           if(!Element.prototype.animate||window.matchMedia('(prefers-reduced-motion: reduce)').matches){finish();return}
+           const progress=$('progress'),modal=$('retouchModal'),sheet=modal.querySelector('section'),after=$('after');
+           const preload=new Image();let started=false;
+           const transition=()=>{if(started)return;started=true;
+           $('progressText').textContent='✓ Rötuş tamamlandı';
+           progress.animate([{opacity:1},{opacity:0}],{duration:300,easing:'ease-in-out',fill:'forwards'});
+           setTimeout(()=>{hide('progress');progress.getAnimations().forEach(x=>x.cancel());
+           if(!modal.hidden&&sheet){sheet.animate([{transform:'translateY(0)',opacity:1},{transform:'translateY(105%)',opacity:0}],{duration:380,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'});modal.animate([{opacity:1},{opacity:0}],{duration:380,fill:'forwards'});}
+           setTimeout(()=>{finish();if(sheet)sheet.getAnimations().forEach(x=>x.cancel());modal.getAnimations().forEach(x=>x.cancel());after.animate([{opacity:0.65},{opacity:1}],{duration:300,easing:'ease-out'});},380);
+           },300);
+           };
+           preload.onload=transition;preload.onerror=transition;preload.src=a;setTimeout(transition,1200);
+          }""")
+          PY
+      - name: Add pearl sliders and temporary pinch zoom
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("app/src/main/assets/index.html")
+          s=p.read_text()
+          # Change only the initial photo-result values, not the processing engine.
+          a=s.index("function onResult(")
+          b=s.index("function ",a+len("function onResult("))
+          part=s[a:b]
+          for key,value in [('strength',70),('amount',50)]:
+           pattern=r"\$\('"+key+r"'\)\.value\s*=\s*100\b"
+           part,n=re.subn(pattern,"$('"+key+"').value="+str(value),part)
+           assert n>=1,key
+          # Ensure effect and strength labels are refreshed by existing render functions.
+          s=s[:a]+part+s[b:]
+          # Neutral pearl sliders; retain gold buttons and background.
+          css="""<style>
+          #result .range,#retouchModal .range{accent-color:#eee9e1}
+          #result input[type=range].range,#retouchModal input[type=range].range{appearance:none;-webkit-appearance:none;height:24px;background:transparent}
+          #result .range::-webkit-slider-runnable-track,#retouchModal .range::-webkit-slider-runnable-track{height:5px;border-radius:8px;background:linear-gradient(90deg,#a49f98,#eee9e1)}
+          #result .range::-webkit-slider-thumb,#retouchModal .range::-webkit-slider-thumb{-webkit-appearance:none;width:17px;height:17px;margin-top:-6px;border-radius:50%;border:1px solid #fff;background:linear-gradient(145deg,#fffdf8,#c4c1ba);box-shadow:0 2px 7px #0007}
+          #compare{touch-action:none;overflow:hidden;cursor:default}
+          </style>"""
+          assert '</head>' in s
+          s=s.replace('</head>',css+'</head>',1)
+          # Remove the old single-tap fullscreen handler only, leave slider dragging.
+          s,n=re.subn(r"if\(!g\.moved&&g\.after&&!g\.handle\)openFull\(\)", "",s)
+          assert n==1,"old photo tap handler"
+          js="""<script>
+          (function(){
+          const frame=document.getElementById('compare');
+          if(!frame)return;
+          const layers=[document.getElementById('blendLayer'),document.getElementById('before')].filter(Boolean);
+          let active=false,base=0,cx=0,cy=0,scale=1;
+          const dist=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+          function start(e){
+           if(e.touches.length!==2)return;
+           e.preventDefault();e.stopImmediatePropagation();
+           active=true;base=Math.max(1,dist(e.touches[0],e.touches[1]));
+           const r=frame.getBoundingClientRect();
+           cx=(e.touches[0].clientX+e.touches[1].clientX)/2-r.left;
+           cy=(e.touches[0].clientY+e.touches[1].clientY)/2-r.top;
+           if(typeof gesture!=='undefined')gesture=null;
+           if(typeof sweepId!=='undefined')++sweepId;
+           layers.forEach(el=>{el.style.transition='none';el.style.transformOrigin=cx+'px '+cy+'px';});
+          }
+          function move(e){
+           if(!active||e.touches.length!==2)return;
+           e.preventDefault();e.stopImmediatePropagation();
+           scale=Math.max(1,Math.min(4,dist(e.touches[0],e.touches[1])/base));
+           const r=frame.getBoundingClientRect();
+           const dx=(e.touches[0].clientX+e.touches[1].clientX)/2-r.left-cx;
+           const dy=(e.touches[0].clientY+e.touches[1].clientY)/2-r.top-cy;
+           layers.forEach(el=>el.style.transform='translate('+dx+'px,'+dy+'px) scale('+scale+')');
+          }
+          function end(e){
+           if(!active||e.touches.length>=2)return;
+           e.preventDefault();e.stopImmediatePropagation();active=false;scale=1;
+           layers.forEach(el=>{el.style.transition='transform 260ms cubic-bezier(.2,.8,.2,1)';el.style.transform='none';});
+           if(typeof gesture!=='undefined')gesture=null;
+          }
+          frame.addEventListener('touchstart',start,{capture:true,passive:false});
+          frame.addEventListener('touchmove',move,{capture:true,passive:false});
+          frame.addEventListener('touchend',end,{capture:true,passive:false});
+          frame.addEventListener('touchcancel',end,{capture:true,passive:false});
+          for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])frame.addEventListener(type,e=>{if(active){e.stopImmediatePropagation();e.preventDefault();}},true);
+          })();
+          </script>"""
+          assert '</body>' in s
+          s=s.replace('</body>',js+'</body>',1)
+          p.write_text(s)
+          PY
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Use preinstalled Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$MANAGER"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          if [ ! -d "$SDK/platforms/android-35" ] || [ ! -d "$SDK/build-tools/35.0.0" ]; then
+            set +o pipefail
+            yes | "$MANAGER" --sdk_root="$SDK" --licenses >/dev/null
+            set -o pipefail
+            "$MANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          test -f "$SDK/platforms/android-35/android.jar"
+          test -x "$SDK/build-tools/35.0.0/aapt2"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android Java before model downloads
+        working-directory: Revelyra_V2
+        run: gradle --no-daemon :app:compileDebugJavaWithJavac
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download and export models
+        working-directory: Revelyra_V2
+        run: |
+          python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install spandrel==0.4.1 onnx==1.17.0 onnxruntime==1.20.1 'numpy<2' Pillow
+          curl -fL --retry 3 https://github.com/cszn/KAIR/releases/download/v1.0/BSRGAN.pth -o BSRGAN.pth
+          python export_bsrgan.py
+          curl -fL --retry 3 'https://huggingface.co/thisismert/real-esrgan-onnx/resolve/main/onnx/realesr-general-x4v3.onnx' -o app/src/main/assets/fast.onnx
+          curl -fL --retry 3 'https://huggingface.co/sidkonduru/gfpgan-v1.4-onnx/resolve/3777aaa/gfpgan14-fp16.onnx' -o app/src/main/assets/face.onnx
+          curl -fL https://raw.githubusercontent.com/cszn/BSRGAN/main/LICENSE -o app/src/main/assets/LICENSE-BSRGAN.txt
+          curl -fL https://raw.githubusercontent.com/TencentARC/GFPGAN/master/LICENSE -o app/src/main/assets/LICENSE-GFPGAN.txt
+          curl -fL https://raw.githubusercontent.com/xinntao/Real-ESRGAN/master/LICENSE -o app/src/main/assets/LICENSE-Real-ESRGAN.txt
+          python verify_models.py
+          python verify_face.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: V20_1_PEARL_MODEL_CHECKS
+          path: Revelyra_V2/model_checks/
+      - name: Test hybrid pixel logic
+        working-directory: Revelyra_V2
+        run: |
+          javac -d /tmp/revelyra-check app/src/main/java/com/sihirli/offline/HybridPixels.java tests/HybridCheck.java
+          java -cp /tmp/revelyra-check com.sihirli.offline.HybridCheck
+      - name: Build APK
+        working-directory: Revelyra_V2
+        run: gradle --no-daemon :app:assembleDebug
+      - run: cp Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk REVELYRA_V20_1_PEARL.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REVELYRA_V20_1_PEARL_APK
+          path: REVELYRA_V20_1_PEARL.apk
+          if-no-files-found: error
