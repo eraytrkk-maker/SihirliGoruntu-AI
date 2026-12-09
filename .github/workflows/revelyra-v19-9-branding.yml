@@ -158,7 +158,7 @@ jobs:
            android.graphics.Paint watermarkPaint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG|android.graphics.Paint.FILTER_BITMAP_FLAG);
            Bitmap logo=android.graphics.BitmapFactory.decodeResource(getResources(),R.drawable.revelyra_watermark);
            if(logo==null)throw new IOException("Filigran bulunamadı");
-           float width=Math.min(out.getWidth()*.55f,Math.min(out.getWidth(),out.getHeight())*.40f),height=width*logo.getHeight()/logo.getWidth(),margin=Math.min(out.getWidth(),out.getHeight())*.025f;
+           float width=Math.min(out.getWidth()*.366667f,Math.min(out.getWidth(),out.getHeight())*.266667f),height=width*logo.getHeight()/logo.getWidth(),margin=Math.min(out.getWidth(),out.getHeight())*.025f;
            watermarkCanvas.drawBitmap(logo,null,new android.graphics.RectF(out.getWidth()-margin-width,out.getHeight()-margin-height,out.getWidth()-margin,out.getHeight()-margin),watermarkPaint);logo.recycle();
           }""")
           p.write_text(s)
@@ -180,9 +180,16 @@ jobs:
           original=Image.open(choices[0]).convert("RGBA")
           w,h=original.size
           logo=original.crop((round(w*.125),round(h*.495),round(w*.88),round(h*.735)))
-          # Retain the original gold lettering and crown on a dark, rounded backing.
+          # Extract bright metallic gold strokes, discarding the photographic backing.
           mask=Image.new("L",logo.size,0)
-          ImageDraw.Draw(mask).rounded_rectangle((0,0,logo.width-1,logo.height-1),radius=12,fill=255)
+          for y in range(logo.height):
+           for x in range(logo.width):
+            r,g,b,a=logo.getpixel((x,y))
+            # Preserve the original metallic highlights and gold chroma.
+            gold=max(0,min(1,(g-b-12)/38))*max(0,min(1,(g-105)/85))
+            highlight=max(0,min(1,(min(r,g,b)-205)/35))
+            opacity=max(gold,highlight)
+            mask.putpixel((x,y),round(a*opacity))
           logo.putalpha(mask)
           logo.save(res/"drawable-nodpi"/"revelyra_watermark.png")
           p=Path("app/src/main/assets/index.html")
