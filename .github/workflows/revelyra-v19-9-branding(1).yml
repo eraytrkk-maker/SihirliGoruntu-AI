@@ -1,0 +1,285 @@
+name: REVELYRA V19.9 GOLD BRANDING
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: unzip -o REVELYRA_V19_BSRGAN.zip
+      - name: Apply V19 restoration and interface fixes
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile,re
+          root=Path("app/src/main/java/com/sihirli/offline")
+          # V19 already combines BSRGAN and GFPGAN; preserve its face restoration.
+          p=root/"Engine.java"
+          s=p.read_text()
+          s=s.replace("new RadialGradient(256,270,238","new RadialGradient(256,285,190")
+          s=s.replace("paint.setAlpha(150);new Canvas(output).drawBitmap(blended,inverse,paint);","paint.setAlpha(150);new Canvas(output).drawBitmap(blended,inverse,paint);")
+          # Preserve dark original hair texture before face restoration.
+          a="srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video && restoreFaces)"
+          assert a in s
+          s=s.replace(a,"if(!video)preserveTexture(src,out);"+a)
+          a=" static int luma(int c)"
+          assert a in s
+          s=s.replace(a,""" void preserveTexture(Bitmap src,Bitmap out)throws IOException{
+           int w=out.getWidth(),h=out.getHeight();Bitmap ref=scale(src,w,h);
+           int[] a=new int[w],b=new int[w];try{for(int y=0;y<h;y++){check();ref.getPixels(a,0,w,0,y,w,1);out.getPixels(b,0,w,0,y,w,1);
+           for(int x=0;x<w;x++){int c=a[x];float dark=Math.max(0,Math.min(1,(105-luma(c))/75f));float t=.65f*dark;b[x]=0xff000000|(mix((b[x]>>16)&255,(c>>16)&255,t)<<16)|(mix((b[x]>>8)&255,(c>>8)&255,t)<<8)|mix(b[x]&255,c&255,t);}
+           out.setPixels(b,0,w,0,y,w,1);}}finally{if(ref!=src)ref.recycle();}}
+          """+a)
+          p.write_text(s)
+          # Import the dedicated tooth-only implementation from the existing V20.1 package.
+          with zipfile.ZipFile("../REVELYRA_V20_1_HYBRID.zip") as z:
+           for f in ["Retouch.java","HybridPixels.java"]:
+            (root/f).write_bytes(z.read("Revelyra_V2/app/src/main/java/com/sihirli/offline/"+f))
+          p=root/"HybridPixels.java"
+          s=p.read_text().replace("(65-(r-b))/25","(100-(r-b))/35")
+          p.write_text(s)
+          p=Path("app/src/main/assets/index.html")
+          s=p.read_text()
+          s=s.replace("$('amount').value=100;","$('amount').value=50;").replace("$('strength').value=100;","$('strength').value=80;")
+          s=s.replace("if(!g.moved&&g.after&&!g.handle)openFull()","")
+          s=s.replace("Diş alanını elle seç","Diş alanını elle seç")
+          s=s.replace("$('teeth').value=0;retouchChanged();hide('manualModal')","$('teeth').value=20;retouchChanged();hide('manualModal')")
+          s=s.replace("Önce yüz alanını sürükleyerek seç.","Önce diş alanını sürükleyerek seç.")
+          s=s.replace("function onRetouched(a,message){","function onRetouchedImmediate(a,message){",1)
+          s=s.replace('<div class="spinner"></div><h2>Görüntün yenileniyor</h2>','<div class="progress-ring"><div class="spinner"></div><b id="progressNumber">%</b></div><h2>Görüntün yenileniyor</h2><p>Doğal detaylar • Netlik • Kalite</p><div class="progress-bar"><span id="progressBar"></span></div>')
+          css="""<style>
+          #strength,#amount{accent-color:#eee9e1}
+          #strength::-webkit-slider-thumb,#amount::-webkit-slider-thumb{background:#faf6ef}
+          #progress .inner{padding:24px;border-radius:28px;border:1px solid #9d7a4f;background:linear-gradient(160deg,#38271a,#19110d);box-shadow:0 20px 65px #0008}
+          .progress-ring{position:relative;width:110px;height:110px;margin:18px auto}.progress-ring .spinner{width:110px;height:110px;margin:0;border-width:6px}.progress-ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:24px;color:#f5dfb8}
+          .progress-bar{height:7px;border-radius:8px;background:#ffffff19;overflow:hidden;margin:16px 0}.progress-bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#b58b55,#f4dfb8);transition:width .3s}
+          #compare{touch-action:none;cursor:default}
+          </style>"""
+          s=s.replace("</head>",css+"</head>",1)
+          js="""<script>
+          const originalProgress=onProgress;let lastPercent=0;
+          onProgress=function(msg){originalProgress(msg);const m=String(msg).match(/%(\\d+)|(\\d+)%/);if(m){lastPercent=Math.max(lastPercent,Math.min(99,Math.round(Number(m[1]||m[2])*.85)));document.getElementById('progressNumber').textContent='%'+lastPercent;document.getElementById('progressBar').style.width=lastPercent+'%';}};
+          const originalDevelop=develop;develop=function(){lastPercent=0;document.getElementById('progressNumber').textContent='%0';document.getElementById('progressBar').style.width='0%';originalDevelop()};
+          function onRetouched(a,message){const m=$('retouchModal'),p=$('progress');hide('progress');if(!m.hidden&&m.animate){const anim=m.animate([{opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(35px)'}],{duration:380,easing:'ease-in-out'});anim.onfinish=()=>{onRetouchedImmediate(a,message);$('after').animate([{filter:'brightness(1.08)'},{filter:'brightness(1)'}],{duration:300})}}else onRetouchedImmediate(a,message)}
+          (function(){const f=$('compare'),layers=[$('blendLayer'),$('before')];let pinch=null;const dist=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);f.addEventListener('touchstart',e=>{if(e.touches.length!==2||busy)return;e.preventDefault();gesture=null;++sweepId;const r=f.getBoundingClientRect();pinch={d:Math.max(1,dist(...e.touches)),x:(e.touches[0].clientX+e.touches[1].clientX)/2-r.left,y:(e.touches[0].clientY+e.touches[1].clientY)/2-r.top};layers.forEach(l=>{l.style.transition='none';l.style.transformOrigin=pinch.x+'px '+pinch.y+'px'})},{passive:false});f.addEventListener('touchmove',e=>{if(!pinch||e.touches.length!==2)return;e.preventDefault();const z=Math.max(1,Math.min(4,dist(...e.touches)/pinch.d));layers.forEach(l=>l.style.transform='scale('+z+')')},{passive:false});function end(e){if(!pinch||e.touches.length>=2)return;pinch=null;gesture=null;layers.forEach(l=>{l.style.transition='transform .26s ease-out';l.style.transform='none'})}f.addEventListener('touchend',end);f.addEventListener('touchcancel',end);for(const t of ['pointerdown','pointermove','pointerup'])f.addEventListener(t,e=>{if(pinch)e.stopImmediatePropagation()},true)})();
+          </script>"""
+          s=s.replace("</body>",js+"</body>",1)
+          p.write_text(s)
+          # Hybrid routing: keep V19 face restoration and select the SR model per photo.
+          p=root/"Engine.java"
+          s=p.read_text().replace("final boolean detailed, restoreFaces","boolean detailed; final boolean restoreFaces")
+          s=s.replace('if(!natural)try {sr=shared(detail?"bsrgan.onnx":"fast.onnx");} catch(Exception e){close();throw e;}','')
+          s=s.replace("check(); int maxInput=video?",'''check(); if(!video){status.show("Fotoğraf inceleniyor • %3");detailed=HybridPixels.useHeavy(src.getWidth(),src.getHeight(),detailScore(src));photoInputCap=detailed?768:640;} sr=shared(detailed?"bsrgan.onnx":"fast.onnx"); status.show("Motor hazır • %5"); int maxInput=video?''')
+          s=s.replace(" static int luma(int c)",''' static float detailScore(Bitmap src){int w=src.getWidth(),h=src.getHeight(),step=Math.max(1,Math.min(w,h)/128);long sum=0,n=0;for(int y=step;y<h;y+=step)for(int x=step;x<w;x+=step){int v=luma(src.getPixel(x,y));sum+=Math.abs(v-luma(src.getPixel(x-step,y)))+Math.abs(v-luma(src.getPixel(x,y-step)));n+=2;}return n==0?0:sum/(float)n;}
+          static int luma(int c)''')
+          s=s.replace('status.show("Görüntü motoru hazırlanıyor")','status.show("Görüntü motoru hazırlanıyor • %2")')
+          s=s.replace('status.show("Yüzler algılanıyor")','status.show("Yüzler algılanıyor • %90")')
+          s=s.replace('status.show("GFPGAN yüz motoru yükleniyor")','status.show("Yüz motoru yükleniyor • %92")')
+          # Preserve the original mouth in aligned face output, before compositing.
+          marker='Bitmap blended=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888)'
+          if marker in s:
+           s=s.replace(marker,'''if(!fixed.isMutable()){Bitmap immutableFace=fixed;fixed=immutableFace.copy(Bitmap.Config.ARGB_8888,true);if(fixed==null){fixed=immutableFace;throw new IOException("Yüz tamponu oluşturulamadı");}immutableFace.recycle();}Canvas mouthCanvas=new Canvas(fixed);Paint mouthPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Bitmap mouthOriginal=crop.copy(Bitmap.Config.ARGB_8888,true);Paint mouthMask=new Paint(Paint.ANTI_ALIAS_FLAG);mouthMask.setShader(new RadialGradient(256,350,90,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0f,.65f,1f},Shader.TileMode.CLAMP));mouthMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));Canvas mouthLayer=new Canvas(mouthOriginal);mouthLayer.drawRect(0,0,512,512,mouthMask);mouthCanvas.drawBitmap(mouthOriginal,0,0,mouthPaint);mouthOriginal.recycle();
+          '''+marker)
+          p.write_text(s)
+          p=root/"HybridPixels.java"
+          s=p.read_text()
+          # Only change tooth chroma and modest luminance; no spatial filtering.
+          s=re.sub(r'static int whiten\(int c,int percent,float mask\)\{[^{}]*\}', 'static int whiten(int c,int percent,float mask){float a=clamp(percent/100f)*clamp(mask)*toothConfidence(c);if(a<=0)return c;float r=ch(c,16),g=ch(c,8),b=ch(c,0),y=lum(c);float lift=Math.min(14,Math.max(0,235-y)*.12f);return rgb(r+a*((y-r)*.40f+lift),g+a*((y-g)*.40f+lift),b+a*((y-b)*.85f+lift));}',s)
+          p.write_text(s)
+          p=Path("app/src/main/assets/index.html")
+          s=p.read_text().replace("let lastPercent=0","let lastPercent=1").replace("lastPercent=0;","lastPercent=1;").replace("textContent='%0'","textContent='%1'").replace("style.width='0%'","style.width='1%'")
+          s=s.replace("if(m){lastPercent=", "if(!m){lastPercent=Math.max(2,lastPercent);document.getElementById('progressNumber').textContent='%'+lastPercent;document.getElementById('progressBar').style.width=lastPercent+'%';}if(m){lastPercent=")
+          p.write_text(s)
+          PY
+      - name: Fix progress and branding
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("app/src/main/assets/index.html")
+          s=p.read_text()
+          s=s.replace("$('strength').value=80","$('strength').value=100")
+          s=re.sub(r'(<input\b[^>]*\bid=["\x27]strength["\x27][^>]*\bvalue=["\x27])80',r'\g<1>100',s)
+          js="""<script>
+          (function(){
+          let timer=null,shown=0,target=0,active=false;
+          const draw=()=>{ $('progressNumber').textContent='%'+shown;$('progressBar').style.width=shown+'%'; };
+          const stop=()=>{clearInterval(timer);timer=null;active=false;};
+          const oldDevelop=develop,oldProgress=onProgress,oldResult=onResult,oldError=onError;
+          develop=function(){if(busy||!selected||analysisPending)return;oldDevelop();if(!busy||$('progress').hidden)return;stop();active=true;shown=0;target=0;draw();timer=setInterval(()=>{if(!active||!busy||$('progress').hidden){stop();return}target=Math.max(target,Math.min(95,shown+1));shown=Math.min(99,shown+Math.max(1,Math.ceil((target-shown)/5)));draw()},650);};
+          onProgress=function(msg){oldProgress(msg);if(active){target=Math.max(target,lastPercent);draw();}};
+          onResult=function(...args){if(!active){oldResult(...args);return}stop();shown=100;draw();setTimeout(()=>oldResult(...args),450);};
+          onError=function(...args){stop();oldError(...args);};
+          })();
+          </script>"""
+          s=s.replace("</body>",js+"</body>",1)
+          p.write_text(s)
+          manifest=Path("app/src/main/AndroidManifest.xml")
+          s=manifest.read_text()
+          icons=list(Path("app/src/main/res").glob("drawable*/revelyra_icon.png"))
+          if icons:
+           s=re.sub(r'\sandroid:(?:icon|roundIcon)="[^"]*"', '', s)
+           s=s.replace("<application",'<application android:icon="@drawable/revelyra_icon" android:roundIcon="@drawable/revelyra_icon"',1)
+           manifest.write_text(s)
+          # Preserve the existing native clean/marked export and reward flow.
+          PY
+      - run: python3 -m pip install Pillow
+      - name: Install launcher icon and native watermark
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          res=Path("app/src/main/res")
+          icon=next(iter(res.glob("drawable*/revelyra_icon.png")),None)
+          assert icon is not None,"Original Revelyra icon missing"
+          manifest=Path("app/src/main/AndroidManifest.xml")
+          ns="http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android",ns)
+          tree=ET.parse(manifest)
+          app=tree.getroot().find("application")
+          for node in [app]+list(app.findall("activity"))+list(app.findall("activity-alias")):
+           node.set("{"+ns+"}icon","@drawable/revelyra_icon")
+           node.set("{"+ns+"}roundIcon","@drawable/revelyra_icon")
+          tree.write(manifest,encoding="utf-8",xml_declaration=True)
+          root=Path("app/src/main/java/com/sihirli/offline")
+          p=root/"MainActivity.java"
+          s=p.read_text()
+          old="if(!clean)Effects.mark(this,out);"
+          assert s.count(old)==1,"Expected export call missing"
+          s=s.replace(old,"""if(!clean){
+           if(!out.isMutable()){Bitmap marked=out.copy(Bitmap.Config.ARGB_8888,true);if(marked==null)throw new IOException("Filigran tamponu oluşturulamadı");out.recycle();out=marked;}
+           android.graphics.Canvas watermarkCanvas=new android.graphics.Canvas(out);
+           android.graphics.Paint watermarkPaint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG|android.graphics.Paint.FILTER_BITMAP_FLAG);
+           Bitmap logo=android.graphics.BitmapFactory.decodeResource(getResources(),R.drawable.revelyra_watermark);
+           if(logo==null)throw new IOException("Filigran bulunamadı");
+           float width=Math.min(out.getWidth()*.55f,Math.min(out.getWidth(),out.getHeight())*.40f),height=width*logo.getHeight()/logo.getWidth(),margin=Math.min(out.getWidth(),out.getHeight())*.025f;
+           watermarkCanvas.drawBitmap(logo,null,new android.graphics.RectF(out.getWidth()-margin-width,out.getHeight()-margin-height,out.getWidth()-margin,out.getHeight()-margin),watermarkPaint);logo.recycle();
+          }""")
+          p.write_text(s)
+          # Generate dedicated launcher resources from the verified original icon.
+          import shutil
+          dest=res/"drawable-nodpi"/"revelyra_launcher.png"
+          dest.parent.mkdir(parents=True,exist_ok=True)
+          candidates=[p for p in Path("..").glob("*") if p.is_file() and p.suffix.lower()==".png"]
+          preferred=[p for p in candidates if "sabah" in p.name.lower() or "ikon" in p.name.lower() or "icon" in p.name.lower()]
+          choices=preferred or candidates
+          assert len(choices)==1, "Expected one uploaded icon; found: "+str(candidates)
+          print("Using uploaded icon:",choices[0])
+          shutil.copyfile(choices[0],dest)
+          # Use the exact uploaded artwork for both progress and export branding.
+          from PIL import Image,ImageDraw
+          im=Image.open(choices[0]).convert("RGBA")
+          im.thumbnail((600,600))
+          im.save("app/src/main/assets/revelyra_progress.png")
+          original=Image.open(choices[0]).convert("RGBA")
+          w,h=original.size
+          logo=original.crop((round(w*.125),round(h*.495),round(w*.88),round(h*.735)))
+          # Retain the original gold lettering and crown on a dark, rounded backing.
+          mask=Image.new("L",logo.size,0)
+          ImageDraw.Draw(mask).rounded_rectangle((0,0,logo.width-1,logo.height-1),radius=12,fill=255)
+          logo.putalpha(mask)
+          logo.save(res/"drawable-nodpi"/"revelyra_watermark.png")
+          p=Path("app/src/main/assets/index.html")
+          html=p.read_text()
+          old='<div class="overlay" hidden="" id="progress"><div class="inner" style="text-align:center"><img class="brand" src="logo.webp"/>'
+          assert old in html
+          html=html.replace(old,old.replace("logo.webp","revelyra_progress.png"),1)
+          assert "</header>" in html
+          html=html.replace("</header>","</header><button id='subscribeGold' class='gold' style='display:block;margin:12px auto;padding:12px 24px;font-weight:700;border-radius:24px' onclick=\"show('premiumModal')\">♛ Abone Ol</button>",1)
+          html=html.replace('Aynı motorlar, aynı kalite, sınırsız fotoğraf. Premium yalnızca reklamları kaldırır.','Premium · 50 fotoğraf · 89,99 TL<br>Gold · 150 fotoğraf · 149,99 TL<br>Elite · Sınırsız fotoğraf · 499,99 TL')
+          p.write_text(html)
+
+          p=Path("app/src/main/assets/index.html")
+          p.write_text(p.read_text().replace("Görüntün yenileniyor","Görüntü netleşiyor").replace("Görüntü yenileniyor","Görüntü netleşiyor"))
+          for node in [app]+list(app.findall("activity"))+list(app.findall("activity-alias")):
+           node.set("{"+ns+"}icon","@drawable/revelyra_launcher")
+           node.set("{"+ns+"}roundIcon","@drawable/revelyra_launcher")
+          tree.write(manifest,encoding="utf-8",xml_declaration=True)
+          print("Verified export call replaced and launcher resource installed")
+          PY
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Use preinstalled Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$MANAGER"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          if [ ! -d "$SDK/platforms/android-35" ] || [ ! -d "$SDK/build-tools/35.0.0" ]; then
+            set +o pipefail
+            yes | "$MANAGER" --sdk_root="$SDK" --licenses >/dev/null
+            set -o pipefail
+            "$MANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          test -f "$SDK/platforms/android-35/android.jar"
+          test -x "$SDK/build-tools/35.0.0/aapt2"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Configure Maven Central fallback
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for p in [Path("settings.gradle"),Path("build.gradle"),Path("app/build.gradle")]:
+              if p.exists():
+                  s=p.read_text()
+                  s=s.replace("mavenCentral()", "maven { url 'https://repo1.maven.org/maven2/' }; mavenCentral()")
+                  p.write_text(s)
+          PY
+      - name: Compile Java first
+        working-directory: Revelyra_V2
+        run: |
+          for attempt in 1 2 3; do
+            if gradle --no-daemon :app:compileDebugJavaWithJavac; then exit 0; fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          exit 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download and export models
+        working-directory: Revelyra_V2
+        run: |
+          python -m pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install spandrel==0.4.1 onnx==1.17.0 onnxruntime==1.20.1 'numpy<2' Pillow
+          curl -fL --retry 3 https://github.com/cszn/KAIR/releases/download/v1.0/BSRGAN.pth -o BSRGAN.pth
+          python export_bsrgan.py
+          curl -fL --retry 3 'https://huggingface.co/thisismert/real-esrgan-onnx/resolve/main/onnx/realesr-general-x4v3.onnx' -o app/src/main/assets/fast.onnx
+          curl -fL --retry 3 'https://huggingface.co/sidkonduru/gfpgan-v1.4-onnx/resolve/3777aaa/gfpgan14-fp16.onnx' -o app/src/main/assets/face.onnx
+          curl -fL https://raw.githubusercontent.com/cszn/BSRGAN/main/LICENSE -o app/src/main/assets/LICENSE-BSRGAN.txt
+          curl -fL https://raw.githubusercontent.com/TencentARC/GFPGAN/master/LICENSE -o app/src/main/assets/LICENSE-GFPGAN.txt
+          curl -fL https://raw.githubusercontent.com/xinntao/Real-ESRGAN/master/LICENSE -o app/src/main/assets/LICENSE-Real-ESRGAN.txt
+          python verify_models.py
+          python verify_face.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: V19_9_MODEL_CHECKS
+          path: Revelyra_V2/model_checks/
+      - name: Build APK
+        working-directory: Revelyra_V2
+        run: |
+          for attempt in 1 2 3; do
+            if gradle --no-daemon :app:assembleDebug; then exit 0; fi
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          exit 1
+      - run: cp Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk REVELYRA_V19_9_RESTORE.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REVELYRA_V19_9_RESTORE_APK
+          path: REVELYRA_V19_9_RESTORE.apk
+          if-no-files-found: error
