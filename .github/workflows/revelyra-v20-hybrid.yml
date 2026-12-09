@@ -10,6 +10,24 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: unzip -o REVELYRA_V20_HYBRID.zip
+      - name: Correct Android Bitmap argument counts
+        working-directory: Revelyra_V2
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("app/src/main/java/com/sihirli/offline/Engine.java")
+          s=p.read_text()
+          fixes={
+            "getPixels(a,0,w,0,0,y,w,1)":"getPixels(a,0,w,0,y,w,1)",
+            "getPixels(next,0,w,0,0,Math.min(h-1,y+1),w,1)":"getPixels(next,0,w,0,Math.min(h-1,y+1),w,1)",
+            "getPixels(b,0,w,0,0,y,w,1)":"getPixels(b,0,w,0,y,w,1)",
+            "setPixels(b,0,w,0,0,y,w,1)":"setPixels(b,0,w,0,y,w,1)"
+          }
+          for old,new in fixes.items():
+              assert old in s or new in s,old
+              s=s.replace(old,new)
+          p.write_text(s)
+          PY
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -36,6 +54,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Compile Java before model downloads
+        working-directory: Revelyra_V2
+        run: gradle --no-daemon :app:compileDebugJavaWithJavac
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
