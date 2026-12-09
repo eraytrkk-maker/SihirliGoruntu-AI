@@ -192,7 +192,7 @@ jobs:
           html=html.replace(old,old.replace("logo.webp","revelyra_progress.png"),1)
           assert "</header>" in html
           html=html.replace("</header>","</header><button id='subscribeGold' class='gold' style='display:block;margin:12px auto;padding:12px 24px;font-weight:700;border-radius:24px' onclick=\"show('premiumModal')\">♛ Abone Ol</button>",1)
-          html=html.replace('Aynı motorlar, aynı kalite, sınırsız fotoğraf. Premium yalnızca reklamları kaldırır.','Premium · 50 fotoğraf · 89,99 TL<br>Gold · 150 fotoğraf · 149,99 TL<br>Elite · Sınırsız fotoğraf · 499,99 TL')
+          html=html.replace('Aynı motorlar, aynı kalite, sınırsız fotoğraf. Premium yalnızca reklamları kaldırır.','Revelyra Premium · 69,99 TL<br>Aynı motorlar, aynı kalite, sınırsız fotoğraf. Premium reklamları kaldırır.')
           p.write_text(html)
 
           p=Path("app/src/main/assets/index.html")
