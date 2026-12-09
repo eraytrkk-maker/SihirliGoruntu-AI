@@ -82,7 +82,7 @@ jobs:
           # Preserve the original mouth in aligned face output, before compositing.
           marker='Bitmap blended=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888)'
           if marker in s:
-           s=s.replace(marker,'''Canvas mouthCanvas=new Canvas(fixed);Paint mouthPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Bitmap mouthOriginal=crop.copy(Bitmap.Config.ARGB_8888,true);Paint mouthMask=new Paint(Paint.ANTI_ALIAS_FLAG);mouthMask.setShader(new RadialGradient(256,350,90,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0f,.65f,1f},Shader.TileMode.CLAMP));mouthMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));Canvas mouthLayer=new Canvas(mouthOriginal);mouthLayer.drawRect(0,0,512,512,mouthMask);mouthCanvas.drawBitmap(mouthOriginal,0,0,mouthPaint);mouthOriginal.recycle();
+           s=s.replace(marker,'''if(!fixed.isMutable()){Bitmap immutableFace=fixed;fixed=immutableFace.copy(Bitmap.Config.ARGB_8888,true);if(fixed==null){fixed=immutableFace;throw new IOException("Yüz tamponu oluşturulamadı");}immutableFace.recycle();}Canvas mouthCanvas=new Canvas(fixed);Paint mouthPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Bitmap mouthOriginal=crop.copy(Bitmap.Config.ARGB_8888,true);Paint mouthMask=new Paint(Paint.ANTI_ALIAS_FLAG);mouthMask.setShader(new RadialGradient(256,350,90,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0f,.65f,1f},Shader.TileMode.CLAMP));mouthMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));Canvas mouthLayer=new Canvas(mouthOriginal);mouthLayer.drawRect(0,0,512,512,mouthMask);mouthCanvas.drawBitmap(mouthOriginal,0,0,mouthPaint);mouthOriginal.recycle();
           '''+marker)
           p.write_text(s)
           p=root/"HybridPixels.java"
