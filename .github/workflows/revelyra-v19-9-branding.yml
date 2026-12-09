@@ -190,7 +190,8 @@ jobs:
           old='<div class="overlay" hidden="" id="progress"><div class="inner" style="text-align:center"><img class="brand" src="logo.webp"/>'
           assert old in html
           html=html.replace(old,old.replace("logo.webp","revelyra_progress.png"),1)
-          match=re.search(r'<button\b[^>]*>\s*(?:<[^>]+>\s*)*Netleştir\s*(?:</[^>]+>\s*)*</button>',html,re.I)
+          html=html.replace('Ücretsiz Geliştir','Ücretsiz Netleştir').replace('Ücretsiz geliştir','Ücretsiz netleştir')
+          match=re.search(r'<button\b[^>]*>\s*(?:<[^>]+>\s*)*(?:Ücretsiz\s+)?Netleştir\s*(?:</[^>]+>\s*)*</button>',html,re.I)
           assert match, "Netlestir button not found"
           html=html[:match.start()]+"""<button id='subscribeGold' class='gold' style='display:block;margin:12px auto;padding:12px 24px;font-weight:700;border-radius:24px' onclick="show('premiumModal')">♛ Abone Ol</button>"""+html[match.start():]
           html=html.replace('Aynı motorlar, aynı kalite, sınırsız fotoğraf. Premium yalnızca reklamları kaldırır.','Revelyra Premium · 69,99 TL<br>Aynı motorlar, aynı kalite, sınırsız fotoğraf. Premium reklamları kaldırır.')
