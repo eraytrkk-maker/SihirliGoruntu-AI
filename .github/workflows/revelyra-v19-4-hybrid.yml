@@ -69,7 +69,7 @@ jobs:
           </script>"""
           s=s.replace("</body>",js+"</body>",1)
           p.write_text(s)
-# Hybrid routing: keep V19 face restoration and select the SR model per photo.
+          # Hybrid routing: keep V19 face restoration and select the SR model per photo.
           p=root/"Engine.java"
           s=p.read_text().replace("final boolean detailed, restoreFaces","boolean detailed; final boolean restoreFaces")
           s=s.replace('if(!natural)try {sr=shared(detail?"bsrgan.onnx":"fast.onnx");} catch(Exception e){close();throw e;}','')
