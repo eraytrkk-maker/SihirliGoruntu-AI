@@ -68,14 +68,50 @@ final class Engine implements AutoCloseable {
    if(face==null){status.show("Yüz motoru yükleniyor • %92");face=shared("face.onnx");}
    Bitmap crop=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888),fixed=null;
    try{Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Canvas cc=new Canvas(crop);cc.drawColor(Color.GRAY);Matrix sourceAlign=new Matrix();sourceAlign.setScale(output.getWidth()/(float)source.getWidth(),output.getHeight()/(float)source.getHeight());sourceAlign.postConcat(align);cc.drawBitmap(source,sourceAlign,paint);status.show("GFPGAN yüz restorasyonu • "+(faceCount+1));fixed=run(face,crop,true);check();if(fixed.getWidth()!=512||fixed.getHeight()!=512)throw new IOException("GFPGAN çıktı boyutu geçersiz");
-    if(!fixed.isMutable()){Bitmap immutableFace=fixed;fixed=immutableFace.copy(Bitmap.Config.ARGB_8888,true);if(fixed==null){fixed=immutableFace;throw new IOException("Yüz tamponu oluşturulamadı");}immutableFace.recycle();}Canvas mouthCanvas=new Canvas(fixed);Paint mouthPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Bitmap mouthOriginal=crop.copy(Bitmap.Config.ARGB_8888,true);Paint mouthMask=new Paint(Paint.ANTI_ALIAS_FLAG);mouthMask.setShader(new RadialGradient(256,350,90,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0f,.65f,1f},Shader.TileMode.CLAMP));mouthMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));Canvas mouthLayer=new Canvas(mouthOriginal);mouthLayer.drawRect(0,0,512,512,mouthMask);mouthCanvas.drawBitmap(mouthOriginal,0,0,mouthPaint);mouthOriginal.recycle();
-Bitmap blended=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);try{Canvas bc=new Canvas(blended);bc.drawBitmap(fixed,0,0,paint); // Retain original mouth details with a feathered mask.
-    FaceLandmark ml=f.getLandmark(FaceLandmark.MOUTH_LEFT),mr=f.getLandmark(FaceLandmark.MOUTH_RIGHT),mb=f.getLandmark(FaceLandmark.MOUTH_BOTTOM);
-    if(ml!=null&&mr!=null&&mb!=null){float[] m={ml.getPosition().x*sx,ml.getPosition().y*sy,mr.getPosition().x*sx,mr.getPosition().y*sy,mb.getPosition().x*sx,mb.getPosition().y*sy};align.mapPoints(m);float cx=(m[0]+m[2]+m[4])/3,cy=(m[1]+m[3]+m[5])/3,rx=Math.max(20,Math.abs(m[2]-m[0])*.8f),ry=Math.max(14,Math.abs(m[5]-(m[1]+m[3])/2)*2.2f);Bitmap mouth=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);try{Canvas mc=new Canvas(mouth);mc.drawBitmap(crop,0,0,paint);paint.setShader(new RadialGradient(0,0,1,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.58f,1},Shader.TileMode.CLAMP));Matrix mm=new Matrix();mm.setScale(rx,ry);mm.postTranslate(cx,cy);paint.getShader().setLocalMatrix(mm);paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));mc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);bc.drawBitmap(mouth,0,0,paint);}finally{mouth.recycle();}}
-    paint.setShader(new RadialGradient(256,285,190,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(150);new Canvas(output).drawBitmap(blended,inverse,paint);}finally{blended.recycle();}accepted.add(new Rect(box));faceCount++;
+    Bitmap blended=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);
+    try{
+     Canvas bc=new Canvas(blended);
+     bc.drawBitmap(fixed,0,0,paint);
+    paint.setShader(new RadialGradient(256,285,190,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(150);Canvas destination=new Canvas(output);destination.drawBitmap(blended,inverse,paint);preserveMouth(f,crop,destination,align,inverse,sx,sy);}finally{blended.recycle();}accepted.add(new Rect(box));faceCount++;
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
   }
   status.show(faceCount>0?"GFPGAN: "+faceCount+" yüz işlendi":"Yüz restorasyonu: uygun yüz bulunamadı");
+ }
+ // Restore the source mouth over both SR and GFPGAN with a feathered edge.
+ void preserveMouth(Face face,Bitmap source,Canvas output,Matrix align,Matrix inverse,float sx,float sy){
+  FaceLandmark left=face.getLandmark(FaceLandmark.MOUTH_LEFT);
+  FaceLandmark right=face.getLandmark(FaceLandmark.MOUTH_RIGHT);
+  FaceLandmark bottom=face.getLandmark(FaceLandmark.MOUTH_BOTTOM);
+  float[] m;
+  if(left!=null&&right!=null&&bottom!=null){
+   PointF l=left.getPosition(),r=right.getPosition(),b=bottom.getPosition();
+   m=new float[]{l.x*sx,l.y*sy,r.x*sx,r.y*sy,b.x*sx,b.y*sy};
+  }else{
+   Rect box=face.getBoundingBox();
+   m=new float[]{(box.left+box.width()*.28f)*sx,(box.top+box.height()*.74f)*sy,
+                 (box.right-box.width()*.28f)*sx,(box.top+box.height()*.74f)*sy,
+                 box.exactCenterX()*sx,(box.top+box.height()*.83f)*sy};
+  }
+  align.mapPoints(m);
+  float cx=(m[0]+m[2])*.5f,mid=(m[1]+m[3])*.5f,cy=(mid+m[5])*.5f;
+  float rx=Math.max(27,Math.abs(m[2]-m[0])*.82f);
+  float ry=Math.max(24,Math.abs(m[5]-mid)*2.3f);
+  Bitmap layer=source.copy(Bitmap.Config.ARGB_8888,true);
+  if(layer==null)return;
+  try{
+   Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+   RadialGradient mask=new RadialGradient(0,0,1,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.74f,1},Shader.TileMode.CLAMP);
+   Matrix shape=new Matrix();
+   shape.setScale(rx,ry);
+   shape.postTranslate(cx,cy);
+   mask.setLocalMatrix(shape);
+   paint.setShader(mask);
+   paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+   new Canvas(layer).drawRect(0,0,layer.getWidth(),layer.getHeight(),paint);
+   paint.setShader(null);
+   paint.setXfermode(null);
+   output.drawBitmap(layer,inverse,paint);
+  }finally{layer.recycle();}
  }
  void preserveTexture(Bitmap src,Bitmap out)throws IOException{
  int w=out.getWidth(),h=out.getHeight();Bitmap ref=scale(src,w,h);
