@@ -111,7 +111,8 @@ final class Engine implements AutoCloseable {
   cy+=ny*depth*.25f;
   float rx=width*.74f,ry=Math.max(width*.30f,Math.abs(depth)*1.65f);
   float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
-  blendOriginalFeature(source,output,cx,cy,rx,ry,angle);
+  blendOriginalFeature(source,output,cx,cy,rx,ry,angle,
+   new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.80f,1});
  }
  void preserveEyes(Face face,Bitmap source,Canvas output,float sx,float sy){
   FaceLandmark left=face.getLandmark(FaceLandmark.LEFT_EYE);
@@ -123,11 +124,14 @@ final class Engine implements AutoCloseable {
   float distance=(float)Math.hypot(dx,dy);
   if(distance<8)return;
   float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
-  float rx=distance*.32f,ry=distance*.20f;
-  blendOriginalFeature(source,output,l.x*sx,l.y*sy,rx,ry,angle);
-  blendOriginalFeature(source,output,r.x*sx,r.y*sy,rx,ry,angle);
+  // Keep the iris close to the source and gradually blend the eyelids into the restored face.
+  float rx=distance*.34f,ry=distance*.23f;
+  int[] colors={0xf5ffffff,0xeaffffff,0xb3ffffff,0x57ffffff,0x15ffffff,0x00ffffff};
+  float[] stops={0,.18f,.38f,.62f,.84f,1};
+  blendOriginalFeature(source,output,l.x*sx,l.y*sy,rx,ry,angle,colors,stops);
+  blendOriginalFeature(source,output,r.x*sx,r.y*sy,rx,ry,angle,colors,stops);
  }
- void blendOriginalFeature(Bitmap source,Canvas output,float cx,float cy,float rx,float ry,float angle){
+ void blendOriginalFeature(Bitmap source,Canvas output,float cx,float cy,float rx,float ry,float angle,int[] colors,float[] stops){
   float extent=(float)Math.hypot(rx,ry)+1;
   RectF bounds=new RectF(cx-extent,cy-extent,cx+extent,cy+extent);
   int width=output.getWidth(),height=output.getHeight();
@@ -138,7 +142,7 @@ final class Engine implements AutoCloseable {
   try{
    output.clipRect(bounds);
    output.drawBitmap(source,null,new Rect(0,0,width,height),paint);
-   RadialGradient mask=new RadialGradient(0,0,1,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.80f,1},Shader.TileMode.CLAMP);
+   RadialGradient mask=new RadialGradient(0,0,1,colors,stops,Shader.TileMode.CLAMP);
    Matrix shape=new Matrix();
    shape.setScale(rx,ry);
    shape.postRotate(angle);
