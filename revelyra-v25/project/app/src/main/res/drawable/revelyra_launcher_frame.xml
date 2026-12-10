@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+ <item>
+  <shape>
+   <size android:width="54dp" android:height="54dp" />
+   <corners android:radius="13dp" />
+   <gradient android:angle="270" android:startColor="#653D50" android:endColor="#271D2C" />
+   <stroke android:width="2dp" android:color="#D3A58D" />
+  </shape>
+ </item>
+ <item android:width="44dp" android:height="44dp" android:gravity="center"
+       android:drawable="@drawable/revelyra_launcher" />
+</layer-list>
