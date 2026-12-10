@@ -38,13 +38,13 @@ final class Engine implements AutoCloseable {
   try {for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){check();int x1=Math.max(0,x-pad),y1=Math.max(0,y-pad),x2=Math.min(w,x+tile+pad),y2=Math.min(h,y+tile+pad);Bitmap patch=Bitmap.createBitmap(small,x1,y1,x2-x1,y2-y1);Bitmap big=null;try{big=run(sr,patch,false);if(big.getWidth()!=patch.getWidth()*4||big.getHeight()!=patch.getHeight()*4)throw new IOException("Motor çıktı boyutu geçersiz");int rw=Math.min(tile,w-x),rh=Math.min(tile,h-y);c.drawBitmap(big,new Rect((x-x1)*4,(y-y1)*4,(x-x1+rw)*4,(y-y1+rh)*4),new Rect(Math.round(x*tw/(float)w),Math.round(y*th/(float)h),Math.round((x+rw)*tw/(float)w),Math.round((y+rh)*th/(float)h)),p);}finally{if(patch!=small)patch.recycle();if(big!=null)big.recycle();}done++;if(!video)status.show("Görüntü işleniyor • %"+Math.round(100f*done/total)+" ("+done+"/"+total+")");}
    float weight=video?.15f:originalWeight;
    if(weight>0){p.setAlpha(Math.round(weight*255));c.drawBitmap(src,null,new Rect(0,0,tw,th),p);}
-   if(!video)preserveTexture(src,out);srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video && restoreFaces){long fs=android.os.SystemClock.elapsedRealtime();restore(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
+   if(!video)preserveTexture(src,out);srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video){long fs=android.os.SystemClock.elapsedRealtime();restore(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
    return out;
   }catch(Exception|Error ex){out.recycle();throw ex;}finally{if(small!=src)small.recycle();}
  }
  Bitmap natural(Bitmap src)throws Exception {
   int w=src.getWidth(),h=src.getHeight();Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] prev=new int[w],cur=new int[w],next=new int[w],dst=new int[w];
-  try{src.getPixels(cur,0,w,0,0,w,1);System.arraycopy(cur,0,prev,0,w);for(int y=0;y<h;y++){check();src.getPixels(next,0,w,0,Math.min(h-1,y+1),w,1);NaturalPixels.row(prev,cur,next,dst);out.setPixels(dst,0,w,0,y,w,1);int[] t=prev;prev=cur;cur=next;next=t;if(y%128==0)status.show("Doğal doku korunuyor • %"+Math.round(100f*y/h));}if(restoreFaces)restore(src,out);return out;}catch(Exception|Error e){out.recycle();throw e;}
+  try{src.getPixels(cur,0,w,0,0,w,1);System.arraycopy(cur,0,prev,0,w);for(int y=0;y<h;y++){check();src.getPixels(next,0,w,0,Math.min(h-1,y+1),w,1);NaturalPixels.row(prev,cur,next,dst);out.setPixels(dst,0,w,0,y,w,1);int[] t=prev;prev=cur;cur=next;next=t;if(y%128==0)status.show("Doğal doku korunuyor • %"+Math.round(100f*y/h));}restore(src,out);return out;}catch(Exception|Error e){out.recycle();throw e;}
  }
  void restore(Bitmap source,Bitmap output)throws Exception {
   check();status.show("Yüzler algılanıyor • %90");
@@ -53,14 +53,24 @@ final class Engine implements AutoCloseable {
   List<Face> found;
   FaceDetector detector=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).setMinFaceSize(.05f).build());
   int pw=probe.getWidth(),ph=probe.getHeight();
-  try{found=Tasks.await(detector.process(InputImage.fromBitmap(probe,0)),30,TimeUnit.SECONDS);}finally{detector.close();if(probe!=source)probe.recycle();}
-  found.sort((a,b)->Long.compare((long)b.getBoundingBox().width()*b.getBoundingBox().height(),(long)a.getBoundingBox().width()*a.getBoundingBox().height()));
-  List<Rect> accepted=new ArrayList<>();
-  for(Face f:found){check();if(faceCount>=1)break;
-   Rect box=f.getBoundingBox(); boolean duplicate=false;for(Rect prev:accepted){Rect overlap=new Rect(box);if(overlap.intersect(prev)){double area=(double)overlap.width()*overlap.height();double smaller=Math.min((double)box.width()*box.height(),(double)prev.width()*prev.height());if(smaller>0&&area/smaller>.55){duplicate=true;break;}}}if(duplicate)continue;
+  try{
+   found=Tasks.await(detector.process(InputImage.fromBitmap(probe,0)),30,TimeUnit.SECONDS);
+  }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){
+   if(restoreFaces)throw e;
+   check();
+   return;
+  }finally{
+   detector.close();
+   if(probe!=source)probe.recycle();
+  }
+  List<Face> ordered=new ArrayList<>(found);
+  ordered.sort((a,b)->Long.compare((long)b.getBoundingBox().width()*b.getBoundingBox().height(),(long)a.getBoundingBox().width()*a.getBoundingBox().height()));
+  float sx=output.getWidth()/(float)pw,sy=output.getHeight()/(float)ph;
+  Canvas destination=new Canvas(output);
+  if(restoreFaces)for(Face f:ordered){
+   check();
    FaceLandmark a=f.getLandmark(FaceLandmark.LEFT_EYE),b=f.getLandmark(FaceLandmark.RIGHT_EYE);if(a==null||b==null)continue;
    PointF l=a.getPosition(),r=b.getPosition();if(l.x>r.x){PointF t=l;l=r;r=t;}
-   float sx=output.getWidth()/(float)pw,sy=output.getHeight()/(float)ph;
    float[] from={l.x*sx,l.y*sy,r.x*sx,r.y*sy};
    if(Math.hypot(from[2]-from[0],from[3]-from[1])<8)continue;
    Matrix align=new Matrix();if(!align.setPolyToPoly(from,0,new float[]{192.98f,239.95f,318.90f,240.19f},0,2))continue;
@@ -72,46 +82,55 @@ final class Engine implements AutoCloseable {
     try{
      Canvas bc=new Canvas(blended);
      bc.drawBitmap(fixed,0,0,paint);
-    paint.setShader(new RadialGradient(256,285,190,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(150);Canvas destination=new Canvas(output);destination.drawBitmap(blended,inverse,paint);preserveMouth(f,crop,destination,align,inverse,sx,sy);}finally{blended.recycle();}accepted.add(new Rect(box));faceCount++;
+    paint.setShader(new RadialGradient(256,285,190,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(150);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}faceCount++;
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
+   break;
   }
-  status.show(faceCount>0?"GFPGAN: "+faceCount+" yüz işlendi":"Yüz restorasyonu: uygun yüz bulunamadı");
+  status.show("Ağız ve diş dokusu korunuyor • %98");
+  for(Face face:ordered){
+   check();
+   preserveMouth(face,source,destination,sx,sy);
+  }
  }
- // Restore the source mouth over both SR and GFPGAN with a feathered edge.
- void preserveMouth(Face face,Bitmap source,Canvas output,Matrix align,Matrix inverse,float sx,float sy){
+ // Copy the original mouth directly into output space, bypassing the 512 px face crop.
+ void preserveMouth(Face face,Bitmap source,Canvas output,float sx,float sy){
   FaceLandmark left=face.getLandmark(FaceLandmark.MOUTH_LEFT);
   FaceLandmark right=face.getLandmark(FaceLandmark.MOUTH_RIGHT);
   FaceLandmark bottom=face.getLandmark(FaceLandmark.MOUTH_BOTTOM);
-  float[] m;
-  if(left!=null&&right!=null&&bottom!=null){
-   PointF l=left.getPosition(),r=right.getPosition(),b=bottom.getPosition();
-   m=new float[]{l.x*sx,l.y*sy,r.x*sx,r.y*sy,b.x*sx,b.y*sy};
-  }else{
-   Rect box=face.getBoundingBox();
-   m=new float[]{(box.left+box.width()*.28f)*sx,(box.top+box.height()*.74f)*sy,
-                 (box.right-box.width()*.28f)*sx,(box.top+box.height()*.74f)*sy,
-                 box.exactCenterX()*sx,(box.top+box.height()*.83f)*sy};
-  }
-  align.mapPoints(m);
-  float cx=(m[0]+m[2])*.5f,mid=(m[1]+m[3])*.5f,cy=(mid+m[5])*.5f;
-  float rx=Math.max(27,Math.abs(m[2]-m[0])*.82f);
-  float ry=Math.max(24,Math.abs(m[5]-mid)*2.3f);
-  Bitmap layer=source.copy(Bitmap.Config.ARGB_8888,true);
-  if(layer==null)return;
+  if(left==null||right==null||bottom==null)return;
+
+  PointF l=left.getPosition(),r=right.getPosition(),b=bottom.getPosition();
+  float dx=(r.x-l.x)*sx,dy=(r.y-l.y)*sy;
+  float width=(float)Math.hypot(dx,dy);
+  if(width<4)return;
+  float nx=-dy/width,ny=dx/width;
+  float cx=(l.x+r.x)*sx*.5f,cy=(l.y+r.y)*sy*.5f;
+  float depth=(b.x*sx-cx)*nx+(b.y*sy-cy)*ny;
+  cx+=nx*depth*.25f;
+  cy+=ny*depth*.25f;
+  float rx=width*.74f,ry=Math.max(width*.30f,Math.abs(depth)*1.65f);
+  float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
+  float extent=(float)Math.hypot(rx,ry)+1;
+  RectF bounds=new RectF(cx-extent,cy-extent,cx+extent,cy+extent);
+  if(!bounds.intersect(0,0,output.getWidth(),output.getHeight()))return;
+
+  Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+  int layer=output.saveLayer(bounds,null);
   try{
-   Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-   RadialGradient mask=new RadialGradient(0,0,1,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.74f,1},Shader.TileMode.CLAMP);
+   output.clipRect(bounds);
+   output.drawBitmap(source,null,new Rect(0,0,output.getWidth(),output.getHeight()),paint);
+   RadialGradient mask=new RadialGradient(0,0,1,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.80f,1},Shader.TileMode.CLAMP);
    Matrix shape=new Matrix();
    shape.setScale(rx,ry);
+   shape.postRotate(angle);
    shape.postTranslate(cx,cy);
    mask.setLocalMatrix(shape);
    paint.setShader(mask);
    paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-   new Canvas(layer).drawRect(0,0,layer.getWidth(),layer.getHeight(),paint);
-   paint.setShader(null);
-   paint.setXfermode(null);
-   output.drawBitmap(layer,inverse,paint);
-  }finally{layer.recycle();}
+   output.drawRect(bounds,paint);
+  }finally{
+   output.restoreToCount(layer);
+  }
  }
  void preserveTexture(Bitmap src,Bitmap out)throws IOException{
  int w=out.getWidth(),h=out.getHeight();Bitmap ref=scale(src,w,h);
