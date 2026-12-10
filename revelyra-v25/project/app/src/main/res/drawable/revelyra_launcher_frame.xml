@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
  xmlns:aapt="http://schemas.android.com/aapt"
- android:width="54dp" android:height="54dp" android:viewportWidth="83" android:viewportHeight="83">
- <group android:translateX="9.5">
+ android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+ <group android:scaleX="0.79" android:scaleY="0.79" android:translateX="28.72" android:translateY="21.2">
   <path android:pathData="M18,21 H46 Q62,21 62,37 V65 Q62,81 46,81 H18 Q2,81 2,65 V37 Q2,21 18,21 Z"
         android:strokeColor="#D4A088" android:strokeWidth="2">
    <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="21" android:endX="0" android:endY="81" android:startColor="#774457" android:endColor="#2A1828" /></aapt:attr>

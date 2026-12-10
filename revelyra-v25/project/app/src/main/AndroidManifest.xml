@@ -3,11 +3,11 @@
  
  <uses-permission android:name="android.permission.INTERNET" />
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
- <application android:icon="@drawable/revelyra_launcher_frame" android:roundIcon="@drawable/revelyra_launcher_frame" android:label="REVELYRA" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false" android:largeHeap="true" android:supportsRtl="true">
+ <application android:icon="@mipmap/revelyra_launcher_icon" android:roundIcon="@mipmap/revelyra_launcher_icon" android:label="REVELYRA" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false" android:largeHeap="true" android:supportsRtl="true">
   <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-7919307743757931~2087618928" />
   <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.camera" android:exported="false" android:grantUriPermissions="true">
    <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/camera_paths" />
   </provider>
-  <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait" android:icon="@drawable/revelyra_launcher_frame" android:roundIcon="@drawable/revelyra_launcher_frame"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+  <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait" android:icon="@mipmap/revelyra_launcher_icon" android:roundIcon="@mipmap/revelyra_launcher_icon"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
  </application>
 </manifest>
