@@ -38,17 +38,17 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          if [ ! -d "$SDK/platforms/android-35" ] || [ ! -d "$SDK/build-tools/35.0.0" ]; then
+          if [ ! -d "$SDK/platforms/android-36" ] || [ ! -d "$SDK/build-tools/35.0.0" ]; then
             set +o pipefail
             yes | "$MANAGER" --sdk_root="$SDK" --licenses >/dev/null
             set -o pipefail
-            "$MANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+            "$MANAGER" --sdk_root="$SDK" "platform-tools" "platforms;android-36" "build-tools;35.0.0"
           fi
-          test -f "$SDK/platforms/android-35/android.jar"
+          test -f "$SDK/platforms/android-36/android.jar"
           test -x "$SDK/build-tools/35.0.0/aapt2"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
       - name: Configure Maven Central fallback
         working-directory: Revelyra_V2
         run: |
@@ -90,19 +90,25 @@ jobs:
         working-directory: Revelyra_V2
         run: |
           for attempt in 1 2 3; do
-            if gradle --no-daemon :app:assembleDebug; then exit 0; fi
+            if gradle --no-daemon :app:assembleDebug :app:bundleRelease; then exit 0; fi
             if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
           done
           exit 1
-      - run: cp Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk REVELYRA_V25_8_GOLD.apk
+      - run: cp Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk REVELYRA_V25_9_GOLD.apk
       - name: Verify packaged launcher icons
         run: |
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt2"
-          "$AAPT" dump resources REVELYRA_V25_8_GOLD.apk > apk-resources.txt
+          "$AAPT" dump resources REVELYRA_V25_9_GOLD.apk > apk-resources.txt
           grep -F 'mipmap/revelyra_launcher_icon' apk-resources.txt
           grep -F 'drawable/revelyra_launcher_background' apk-resources.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: REVELYRA_V25_8_GOLD_APK
-          path: REVELYRA_V25_8_GOLD.apk
+          name: REVELYRA_V25_9_GOLD_APK
+          path: REVELYRA_V25_9_GOLD.apk
+          if-no-files-found: error
+      - name: Upload unsigned Play bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: REVELYRA_V25_9_UNSIGNED_AAB
+          path: Revelyra_V2/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
