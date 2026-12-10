@@ -86,10 +86,11 @@ final class Engine implements AutoCloseable {
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
    break;
   }
-  status.show("Ağız ve diş dokusu korunuyor • %98");
+  status.show("Göz ve ağız dokusu korunuyor • %98");
   for(Face face:ordered){
    check();
    preserveMouth(face,source,destination,sx,sy);
+   preserveEyes(face,source,destination,sx,sy);
   }
  }
  // Copy the original mouth directly into output space, bypassing the 512 px face crop.
@@ -110,15 +111,33 @@ final class Engine implements AutoCloseable {
   cy+=ny*depth*.25f;
   float rx=width*.74f,ry=Math.max(width*.30f,Math.abs(depth)*1.65f);
   float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
+  blendOriginalFeature(source,output,cx,cy,rx,ry,angle);
+ }
+ void preserveEyes(Face face,Bitmap source,Canvas output,float sx,float sy){
+  FaceLandmark left=face.getLandmark(FaceLandmark.LEFT_EYE);
+  FaceLandmark right=face.getLandmark(FaceLandmark.RIGHT_EYE);
+  if(left==null||right==null)return;
+
+  PointF l=left.getPosition(),r=right.getPosition();
+  float dx=(r.x-l.x)*sx,dy=(r.y-l.y)*sy;
+  float distance=(float)Math.hypot(dx,dy);
+  if(distance<8)return;
+  float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
+  float rx=distance*.32f,ry=distance*.20f;
+  blendOriginalFeature(source,output,l.x*sx,l.y*sy,rx,ry,angle);
+  blendOriginalFeature(source,output,r.x*sx,r.y*sy,rx,ry,angle);
+ }
+ void blendOriginalFeature(Bitmap source,Canvas output,float cx,float cy,float rx,float ry,float angle){
   float extent=(float)Math.hypot(rx,ry)+1;
   RectF bounds=new RectF(cx-extent,cy-extent,cx+extent,cy+extent);
-  if(!bounds.intersect(0,0,output.getWidth(),output.getHeight()))return;
+  int width=output.getWidth(),height=output.getHeight();
+  if(!bounds.intersect(0,0,width,height))return;
 
   Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
   int layer=output.saveLayer(bounds,null);
   try{
    output.clipRect(bounds);
-   output.drawBitmap(source,null,new Rect(0,0,output.getWidth(),output.getHeight()),paint);
+   output.drawBitmap(source,null,new Rect(0,0,width,height),paint);
    RadialGradient mask=new RadialGradient(0,0,1,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.80f,1},Shader.TileMode.CLAMP);
    Matrix shape=new Matrix();
    shape.setScale(rx,ry);
