@@ -125,9 +125,9 @@ final class Engine implements AutoCloseable {
   if(distance<8)return;
   float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
   // Keep the iris close to the source and gradually blend the eyelids into the restored face.
-  float rx=distance*.34f,ry=distance*.23f;
-  int[] colors={0xf5ffffff,0xeaffffff,0xb3ffffff,0x57ffffff,0x15ffffff,0x00ffffff};
-  float[] stops={0,.18f,.38f,.62f,.84f,1};
+  float rx=distance*.25f,ry=distance*.15f;
+  int[] colors={0xf5ffffff,0xeaffffff,0x8cffffff,0x31ffffff,0x0cffffff,0x00ffffff};
+  float[] stops={0,.23f,.44f,.64f,.84f,1};
   blendOriginalFeature(source,output,l.x*sx,l.y*sy,rx,ry,angle,colors,stops);
   blendOriginalFeature(source,output,r.x*sx,r.y*sy,rx,ry,angle,colors,stops);
  }
