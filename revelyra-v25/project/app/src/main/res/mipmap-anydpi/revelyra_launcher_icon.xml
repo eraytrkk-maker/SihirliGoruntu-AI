@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+ xmlns:aapt="http://schemas.android.com/aapt"
+ android:width="48dp" android:height="48dp" android:viewportWidth="108" android:viewportHeight="108">
+ <path android:pathData="M0,0 H108 V108 H0 Z">
+  <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="108" android:startColor="#702B42" android:endColor="#30101E" /></aapt:attr>
+ </path>
+ <group android:scaleX="1.05" android:scaleY="1.05" android:translateX="20.4" android:translateY="10.4">
+  <path android:pathData="M18,21 H46 Q62,21 62,37 V65 Q62,81 46,81 H18 Q2,81 2,65 V37 Q2,21 18,21 Z"
+        android:strokeColor="#D4A088" android:strokeWidth="2">
+   <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="21" android:endX="0" android:endY="81" android:startColor="#774457" android:endColor="#2A1828" /></aapt:attr>
+  </path>
+  <path android:pathData="M18,25 H46 Q58,25 58,37 V65 Q58,77 46,77 H18 Q6,77 6,65 V37 Q6,25 18,25 Z"
+        android:strokeColor="#48EFB89D" android:strokeWidth="1" />
+  <path android:pathData="M20,6 L27,9 L32,2 L37,9 L44,6 L41,15 H23 Z" android:strokeColor="#FFE9BC" android:strokeWidth="0.6">
+   <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="2" android:endX="0" android:endY="15" android:startColor="#FFE9BC" android:endColor="#C38560" /></aapt:attr>
+  </path>
+  <group android:translateY="2">
+   <path android:pathData="M12.868 69V66.031H15.221Q16.342 66.031 17.21 65.471Q18.078 64.91 18.078 62.669V35.387Q18.078 33.146 17.21 32.557Q16.342 31.969 15.221 31.969H12.868V29H30.908Q38.863 29 42.56 31.661Q46.258 34.322 46.258 39.364Q46.258 42.333 45.137 44.406Q44.017 46.479 42.28 47.824Q40.543 49.168 38.639 49.952L45.305 61.437Q46.762 63.846 48.05 64.938Q49.339 66.031 50.908 66.031H51.132V69H49.283Q45.922 69 43.681 68.608Q41.44 68.216 39.955 67.123Q38.471 66.031 37.294 63.958L30.627 51.633H26.93V62.669Q26.93 64.91 27.798 65.471Q28.667 66.031 29.787 66.031H32.196V69ZM30.067 48.384Q33.933 48.384 35.389 46.311Q36.846 44.238 36.846 40.148Q36.846 35.891 35.277 34.098Q33.709 32.305 29.955 32.305H26.93V48.384Z" android:fillColor="#271221" />
+  </group>
+  <path android:pathData="M12.868 69V66.031H15.221Q16.342 66.031 17.21 65.471Q18.078 64.91 18.078 62.669V35.387Q18.078 33.146 17.21 32.557Q16.342 31.969 15.221 31.969H12.868V29H30.908Q38.863 29 42.56 31.661Q46.258 34.322 46.258 39.364Q46.258 42.333 45.137 44.406Q44.017 46.479 42.28 47.824Q40.543 49.168 38.639 49.952L45.305 61.437Q46.762 63.846 48.05 64.938Q49.339 66.031 50.908 66.031H51.132V69H49.283Q45.922 69 43.681 68.608Q41.44 68.216 39.955 67.123Q38.471 66.031 37.294 63.958L30.627 51.633H26.93V62.669Q26.93 64.91 27.798 65.471Q28.667 66.031 29.787 66.031H32.196V69ZM30.067 48.384Q33.933 48.384 35.389 46.311Q36.846 44.238 36.846 40.148Q36.846 35.891 35.277 34.098Q33.709 32.305 29.955 32.305H26.93V48.384Z">
+   <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="29" android:endX="0" android:endY="69" android:startColor="#FFE9BC" android:endColor="#C38560" /></aapt:attr>
+  </path>
+ </group>
+</vector>
