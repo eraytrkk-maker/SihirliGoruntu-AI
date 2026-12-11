@@ -121,9 +121,9 @@ final class Engine implements AutoCloseable {
   if(mouthWidth<32||Math.abs(depth)<mouthWidth*.045f)return;
   float downX=-axisY*Math.signum(depth),downY=axisX*Math.signum(depth);
   float lipDepth=Math.abs(depth);
-  float cx=x-downX*lipDepth*.32f,cy=y-downY*lipDepth*.32f;
-  float rx=mouthWidth*.30f,ry=lipDepth*.29f;
-  int radius=Math.max(1,Math.min(Math.round(mouthWidth*.034f),Math.round(lipDepth*.22f)));
+  float cx=x-downX*lipDepth*.36f,cy=y-downY*lipDepth*.36f;
+  float rx=mouthWidth*.37f,ry=lipDepth*.43f;
+  int radius=Math.max(1,Math.min(Math.round(mouthWidth*.043f),Math.round(lipDepth*.22f)));
   int extent=(int)Math.ceil(Math.hypot(rx,ry))+radius+1;
   int left=Math.max(0,(int)cx-extent),top=Math.max(0,(int)cy-extent);
   int right=Math.min(image.getWidth(),(int)cx+extent+1),bottom=Math.min(image.getHeight(),(int)cy+extent+1);
@@ -141,23 +141,24 @@ final class Engine implements AutoCloseable {
     float distance=along*along+across*across;
     if(distance>=1)continue;
     int index=py*width+px,original=pixels[index],tone=luma(original);
-    int red=0,green=0,blue=0,count=0,direction=0;
+    if(!lipColor(original))continue;
+    int red=0,green=0,blue=0,count=0,brightPairs=0,darkPairs=0;
     for(int offset:offsets){
      int a=pixels[index-offset],b=pixels[index+offset];
      // Reject teeth, skin and the dark mouth opening as replacement samples.
-     if(!lipColor(a)||!lipColor(b)||Math.abs(luma(a)-luma(b))>13)continue;
+     if(!lipColor(a)||!lipColor(b)||Math.abs(luma(a)-luma(b))>28)continue;
      int delta=(luma(a)+luma(b))/2-tone;
-     if(Math.abs(delta)<9||Math.abs(delta)>48)continue;
-     int sign=Integer.signum(delta);
-     if(direction!=0&&sign!=direction)continue;
-     direction=sign;
+     if(delta>=5)brightPairs++;
+     if(delta<=-5)darkPairs++;
      red+=((a>>16)&255)+((b>>16)&255);
      green+=((a>>8)&255)+((b>>8)&255);
      blue+=(a&255)+(b&255);
      count++;
     }
-    if(count<3||tone<45||tone>224)continue;
-    float weight=.70f*Math.min(1f,(1-distance)*2);
+    if(Math.max(brightPairs,darkPairs)<2||Math.min(brightPairs,darkPairs)>0)continue;
+    int estimate=0xff000000|((red/(2*count))<<16)|((green/(2*count))<<8)|(blue/(2*count));
+    float contrast=Math.abs(luma(estimate)-tone);
+    float weight=.92f*Math.min(1f,(1-distance)*3)*Math.min(1f,contrast/16f);
     row[px]=(original&0xff000000)|(mix((original>>16)&255,red/(2*count),weight)<<16)
      |(mix((original>>8)&255,green/(2*count),weight)<<8)|mix(original&255,blue/(2*count),weight);
    }
@@ -168,7 +169,7 @@ final class Engine implements AutoCloseable {
  static boolean lipColor(int pixel){
   int red=(pixel>>16)&255,green=(pixel>>8)&255,blue=pixel&255;
   int tone=luma(pixel);
-  return tone>=55&&tone<=215&&red-green>=18&&red-blue>=12;
+  return tone>=55&&tone<=215&&red-green>=32&&red-blue>=28;
  }
 
  void preserveEyes(Face face,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy)throws IOException{
