@@ -88,8 +88,8 @@ public class MainActivity extends Activity {
    try{startActivity(intent);}catch(ActivityNotFoundException e){js("onBillingMessage","Google Play abonelik sayfası açılamadı.");}
   });}
   @JavascriptInterface public void loadSubscription(){runOnUiThread(()->subscription.refresh(false));}
- @JavascriptInterface public void premiumTest(boolean enabled){runOnUiThread(()->setPremiumTest(enabled));} @JavascriptInterface public void adPage(boolean home){runOnUiThread(()->MainActivity.this.adPage(home));} @JavascriptInterface public void exitResult(){runOnUiThread(()->MainActivity.this.exitResult());} @JavascriptInterface public void bonus(boolean openPicker){runOnUiThread(()->MainActivity.this.bonus(false));} @JavascriptInterface public void bonusAndPick(){runOnUiThread(()->MainActivity.this.bonus(true));} @JavascriptInterface public void analyze(int id){runOnUiThread(()->analyzePhoto(id));} @JavascriptInterface public void camera(){runOnUiThread(()->capturePhoto());} @JavascriptInterface public void pick(boolean v){runOnUiThread(()->pickMedia(v));} @JavascriptInterface public void clear(){runOnUiThread(()->{if(worker==null&&!adBusy){selected=null;releaseCapturedPhoto();clearResult();}});} @JavascriptInterface public void develop(String q,String mode,boolean faces){runOnUiThread(()->begin(q,mode,faces));} @JavascriptInterface public void cancel(){runOnUiThread(()->{if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();});} @JavascriptInterface public void save(boolean clean,int effect,int amount,boolean jpg,int strength,int light){runOnUiThread(()->requestSave(clean,effect,amount,jpg,strength,light));} @JavascriptInterface public void open(){runOnUiThread(()->openSaved());} @JavascriptInterface public void fullscreen(int effect,int amount,int strength,int light){runOnUiThread(()->full(effect,amount,strength,light));} @JavascriptInterface public void detectTeeth(int request,float x,float y,float width,float height){
-  runOnUiThread(()->previewToothSelection(request,x,y,width,height));
+ @JavascriptInterface public void premiumTest(boolean enabled){runOnUiThread(()->setPremiumTest(enabled));} @JavascriptInterface public void adPage(boolean home){runOnUiThread(()->MainActivity.this.adPage(home));} @JavascriptInterface public void exitResult(){runOnUiThread(()->MainActivity.this.exitResult());} @JavascriptInterface public void bonus(boolean openPicker){runOnUiThread(()->MainActivity.this.bonus(false));} @JavascriptInterface public void bonusAndPick(){runOnUiThread(()->MainActivity.this.bonus(true));} @JavascriptInterface public void analyze(int id){runOnUiThread(()->analyzePhoto(id));} @JavascriptInterface public void camera(){runOnUiThread(()->capturePhoto());} @JavascriptInterface public void pick(boolean v){runOnUiThread(()->pickMedia(v));} @JavascriptInterface public void clear(){runOnUiThread(()->{if(worker==null&&!adBusy){selected=null;releaseCapturedPhoto();clearResult();}});} @JavascriptInterface public void develop(String q,String mode,boolean faces){runOnUiThread(()->begin(q,mode,faces));} @JavascriptInterface public void cancel(){runOnUiThread(()->{if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();});} @JavascriptInterface public void save(boolean clean,int effect,int amount,boolean jpg,int strength,int light){runOnUiThread(()->requestSave(clean,effect,amount,jpg,strength,light));} @JavascriptInterface public void open(){runOnUiThread(()->openSaved());} @JavascriptInterface public void fullscreen(int effect,int amount,int strength,int light){runOnUiThread(()->full(effect,amount,strength,light));} @JavascriptInterface public void detectTeeth(int request,float x,float y,float width,float height,float ax,float ay,float bx,float by,float fraction){
+  runOnUiThread(()->previewToothSelection(request,x,y,width,height,ax,ay,bx,by,fraction));
  }
  @JavascriptInterface public void discardToothSelections(int through){
   runOnUiThread(()->{
@@ -195,7 +195,7 @@ public class MainActivity extends Activity {
   }
  }
 
- void previewToothSelection(int request,float x,float y,float width,float height) {
+ void previewToothSelection(int request,float x,float y,float width,float height,float ax,float ay,float bx,float by,float fraction) {
   if(result==null||video||worker!=null||adBusy) {
    js("onToothSelection",request,"","Diş seçimi şu anda kullanılamıyor.");
    return;
@@ -206,7 +206,27 @@ public class MainActivity extends Activity {
    try {
     bitmap=BitmapFactory.decodeFile(base.getAbsolutePath());
     if(bitmap==null)throw new IOException("Fotoğraf okunamadı");
-    Retouch.ToothMask mask=Retouch.detectTeeth(bitmap,x,y,width,height);
+    Retouch.ToothMask candidate=Retouch.detectTeeth(bitmap,x,y,width,height);
+    if(candidate!=null && fraction>0) {
+     double startX=ax*bitmap.getWidth(),startY=ay*bitmap.getHeight();
+     double dx=bx*bitmap.getWidth()-startX,dy=by*bitmap.getHeight()-startY;
+     double length2=dx*dx+dy*dy;
+     int kept=0;
+     for(int row=0;row<candidate.height;row++) {
+      double py=candidate.top+row+0.5-startY;
+      for(int col=0;col<candidate.width;col++) {
+       int index=row*candidate.width+col;
+       if(candidate.weights[index]==0)continue;
+       double px=candidate.left+col+0.5-startX;
+       double along=px*dx+py*dy;
+       if(length2==0 || along<0 || along>length2 || Math.abs(px*dy-py*dx)>length2*fraction/2)
+        candidate.weights[index]=0;
+       else kept++;
+      }
+     }
+     if(kept<5)candidate=null;
+    }
+    final Retouch.ToothMask mask=candidate;
     String preview=mask==null?"":mask.preview();
     int w=bitmap.getWidth(),h=bitmap.getHeight();
     runOnUiThread(()->{
