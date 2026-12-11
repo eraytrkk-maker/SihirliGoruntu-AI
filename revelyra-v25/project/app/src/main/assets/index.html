@@ -183,7 +183,13 @@ header h1{display:table;background:linear-gradient(180deg,#ffe9bc,#c38560);backg
 #manualBox {outline:2px solid #efbf9f;outline-offset:-2px}
 #manualStatus {display:block;min-height:2.5em;margin:9px 0}
 .manual-actions {display:flex;gap:8px}
-#manualConfirm {flex:1}
+#manualModal .manual-actions,#manualModal .manual-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#manualModal .manual-controls{grid-template-columns:minmax(0,1fr) auto}
+#manualModal .manual-controls label{flex-direction:column;gap:0;font-size:12px}
+#manualModal .manual-controls input{margin:0;width:100%;height:26px}
+#manualModal .manual-actions button,#manualModal #manualPan{width:100%!important;min-width:0!important;padding:6px!important;white-space:normal!important;font-size:13px!important;line-height:1.2;min-height:46px}
+#manualModal #manualArea{overflow:hidden}
+#manualViewport{scroll-behavior:auto;overflow-anchor:none}
 #resultZoomReset {display:block;margin:8px auto}
 #beforeClip {position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--pos,50%)) 0 0);pointer-events:none}
 #manualConfirm:disabled {opacity:.55}
@@ -218,7 +224,7 @@ header h1{display:table;background:linear-gradient(180deg,#ffe9bc,#c38560);backg
  <div id="manualBox" hidden></div>
 
 </div></div>
-<small id="manualStatus" role="status" aria-live="polite">Ağız bölgesinin etrafına bir kutu çiz.</small>
+<small id="manualStatus" role="status" aria-live="polite">Yakınlaştırmak için ağza dokun veya kutu çiz.</small>
 <div class="manual-actions"><button type="button" id="manualUndo" disabled onclick="undoManual()">Son seçimi kaldır</button><button type="button" id="manualConfirm" class="primary" disabled onclick="confirmManual()">Onayla ve Beyazlat</button></div></div></section></div><div aria-label="Nasıl kaydedelim?" aria-modal="true" class="modal" hidden="" id="saveModal" role="dialog"><section><div class="sheet-head"><h3 class="sheet-title">Nasıl kaydedelim?</h3><button aria-label="Kapat" class="sheet-close" onclick="hide('saveModal')" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="sheet-content"><p>İçeriğini galeriye aktar.</p><button class="choice standard-save" onclick="save(false)">Standart · Filigranlı Kaydet<br/><small>1 reklam izle ve kaydet</small></button><button class="primary" onclick="save(true)">Filigransız Kaydet<br/><small>Toplam 2 reklam</small></button></div></section></div>
 <div aria-label="Revelyra Premium" aria-modal="true" class="modal" hidden="" id="premiumModal" role="dialog"><section><div class="sheet-head"><h3 class="sheet-title" style="color:#f1cc8d"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m3 7 4 4 5-6 5 6 4-4-2 11H5zm3 14h12"/></svg>REVELYRA PREMIUM</h3><button aria-label="Kapat" class="sheet-close" onclick="hide('premiumModal')" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="sheet-content"><p id="premiumText">Revelyra Premium<span id="billingPrice"></span><br>Aynı motorlar, aynı kalite, sınırsız fotoğraf. Premium reklamları kaldırır.</p><p id="billingTerms" hidden>Aylık abonelik iptal edilene kadar otomatik yenilenir. Aboneliğini Google Play’den yönetebilirsin.</p><p id="billingStatus" role="status"></p><button class="primary" id="buySubscription" type="button" disabled onclick="call('buySubscription')">Google Play ile Abone Ol</button><button id="premiumTestButton" hidden onclick="call('premiumTest',!premiumActive)">Reklamsız modu test et</button><p id="premiumTestStatus"></p></div></section></div><div hidden="" id="msg"></div><div id="retouchNotice" role="status" aria-live="polite"></div>
 <aside aria-hidden="true" aria-label="Ayarlar" id="settings" inert=""><div class="drawer-top"><h2 data-tr="Ayarlar">Ayarlar</h2><button aria-label="Kapat" onclick="closeSettings()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="drawer-content"><p id="appVersion" hidden></p><label data-tr="Uygulama dili" for="language">Uygulama dili</label><button id="languagePicker" type="button" aria-expanded="false" aria-controls="languageOptions"></button><div id="languageOptions" hidden></div><select id="language" hidden><option value="tr">Türkçe</option><option value="en">English</option><option value="de">Deutsch</option></select><div class="settings-section"><h3 data-tr="Geçmiş düzenlemeler">Geçmiş düzenlemeler</h3><div class="history-empty"><div aria-hidden="true" class="history-icon">◷</div><strong data-tr="Henüz düzenleme yok">Henüz düzenleme yok</strong><p data-tr="Düzenlediğin fotoğraflar burada görünecek.">Düzenlediğin fotoğraflar burada görünecek.</p><button data-tr="Geçmişi aç" onclick="closeSettings();showHistory()">Geçmişi aç</button></div></div><div class="settings-section"><button onclick="closeSettings();premium()">Premium üyelik</button><button onclick="call('restoreSubscription')">Satın alımları geri yükle</button><button onclick="call('manageSubscriptions')">Abonelikleri yönet</button><button onclick="show('privacyModal')">Gizlilik bilgileri</button></div></div></aside><div class="modal" id="privacyModal" hidden><section><div class="sheet-head"><h3>Gizlilik bilgileri</h3><button class="sheet-close" onclick="hide('privacyModal')"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><p>Fotoğraf işleme cihazda yapılır. Reklam hizmeti internet bağlantısı kullanır. Bu test sürümü için yayımlanmış gizlilik politikası henüz eklenmedi.</p></section></div><script src="v25-language.js"></script><script>
@@ -283,7 +289,7 @@ function undoManual(){
  manualSelections.pop().mask.remove();
  $('manualStatus').textContent=manualSelections.length
   ? manualSelections.length+' alan seçildi. Başka bir ağız işaretle veya onayla.'
-  : 'Ağız bölgesinin etrafına bir kutu çiz.';
+  : 'Yakınlaştırmak için ağza dokun veya kutu çiz.';
  updateManualActions();
 }
 
@@ -294,7 +300,7 @@ function openManual(){
  $('manualPan').setAttribute('aria-pressed','false');
  $('manualPan').textContent='Fotoğrafı kaydır';
  $('manualViewport').classList.add('selecting');
- $('manualStatus').textContent='Ağız bölgesinin etrafına bir kutu çiz.';
+ $('manualStatus').textContent='Yakınlaştırmak için ağza dokun veya kutu çiz.';
  hide('retouchModal');
  show('manualModal');
  $('manualImage').src=$('after').src;
@@ -361,7 +367,20 @@ $('manualArea').addEventListener('pointercancel',e=>{
 });
 $('manualArea').addEventListener('pointerup',e=>{
  if(!e.isPrimary||!dragStart)return;
+ const [x,y]=manualPoint(e),[sx,sy]=dragStart;
  dragStart=null;
+ const area=$('manualArea'),view=$('manualViewport');
+ draftRect=[Math.min(x,sx),Math.min(y,sy),Math.abs(x-sx),Math.abs(y-sy)];
+ if(Math.hypot(draftRect[2]*area.offsetWidth,draftRect[3]*area.offsetHeight)<5){
+  clearManualPreview();
+  $('manualZoom').value=Math.max(3,Number($('manualZoom').value));
+  zoomManual();
+  view.scrollLeft=x*area.offsetWidth-view.clientWidth/2;
+  view.scrollTop=y*area.offsetHeight-view.clientHeight/2;
+  $('manualStatus').textContent='Parmağını sürükleyerek ağzın etrafına kutu çiz.';
+  return;
+ }
+ positionManualLayer('manualBox',draftRect);
  if(!draftRect||draftRect[2]<.005||draftRect[3]<.003){
   clearManualPreview();
   $('manualStatus').textContent='Ağız bölgesini sürükleyerek seç.';
