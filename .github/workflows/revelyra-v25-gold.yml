@@ -94,21 +94,21 @@ jobs:
             if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
           done
           exit 1
-      - run: cp Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk REVELYRA_V25_21_GOLD.apk
+      - run: cp Revelyra_V2/app/build/outputs/apk/debug/app-debug.apk REVELYRA_V25_22_GOLD.apk
       - name: Verify packaged launcher icons
         run: |
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt2"
-          "$AAPT" dump resources REVELYRA_V25_21_GOLD.apk > apk-resources.txt
+          "$AAPT" dump resources REVELYRA_V25_22_GOLD.apk > apk-resources.txt
           grep -F 'mipmap/revelyra_launcher_icon' apk-resources.txt
           grep -F 'drawable/revelyra_launcher_background' apk-resources.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: REVELYRA_V25_21_GOLD_APK
-          path: REVELYRA_V25_21_GOLD.apk
+          name: REVELYRA_V25_22_GOLD_APK
+          path: REVELYRA_V25_22_GOLD.apk
           if-no-files-found: error
       - name: Upload unsigned Play bundle
         uses: actions/upload-artifact@v4
         with:
-          name: REVELYRA_V25_21_UNSIGNED_AAB
+          name: REVELYRA_V25_22_UNSIGNED_AAB
           path: Revelyra_V2/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error

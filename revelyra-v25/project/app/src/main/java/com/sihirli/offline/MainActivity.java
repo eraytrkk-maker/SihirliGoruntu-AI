@@ -107,18 +107,9 @@ public class MainActivity extends Activity {
    try{startActivity(intent);}catch(ActivityNotFoundException e){js("onBillingMessage","Google Play abonelik sayfası açılamadı.");}
   });}
   @JavascriptInterface public void loadSubscription(){runOnUiThread(()->subscription.refresh(false));}
- @JavascriptInterface public void premiumTest(boolean enabled){runOnUiThread(()->setPremiumTest(enabled));} @JavascriptInterface public void adPage(boolean home){runOnUiThread(()->MainActivity.this.adPage(home));} @JavascriptInterface public void exitResult(){runOnUiThread(()->MainActivity.this.exitResult());} @JavascriptInterface public void bonus(boolean openPicker){runOnUiThread(()->MainActivity.this.bonus(false));} @JavascriptInterface public void bonusAndPick(){runOnUiThread(()->MainActivity.this.bonus(true));} @JavascriptInterface public void analyze(int id){runOnUiThread(()->analyzePhoto(id));} @JavascriptInterface public void camera(){runOnUiThread(()->capturePhoto());} @JavascriptInterface public void pick(boolean v){runOnUiThread(()->pickMedia(v));} @JavascriptInterface public void clear(){runOnUiThread(()->{if(worker==null&&!adBusy){selected=null;releaseCapturedPhoto();clearResult();}});} @JavascriptInterface public void develop(String q,String mode,boolean faces){runOnUiThread(()->begin(q,mode,faces));} @JavascriptInterface public void cancel(){runOnUiThread(()->{if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();});} @JavascriptInterface public void whiteLevel(int n){whitePercent=Math.max(0,Math.min(100,n));} @JavascriptInterface public void save(boolean clean,int effect,int amount,boolean jpg,int strength,int light){runOnUiThread(()->requestSave(clean,effect,amount,jpg,strength,light));} @JavascriptInterface public void open(){runOnUiThread(()->openSaved());} @JavascriptInterface public void fullscreen(int effect,int amount,int strength,int light){runOnUiThread(()->full(effect,amount,strength,light));} @JavascriptInterface public void detectTeeth(int request,float x,float y,float width,float height,float ax,float ay,float bx,float by,float fraction){
-  runOnUiThread(()->previewToothSelection(request,x,y,width,height,ax,ay,bx,by,fraction));
- }
- @JavascriptInterface public void discardToothSelections(int through){
-  runOnUiThread(()->{
-   discardedToothRequest=Math.max(discardedToothRequest,through);
-   pendingToothMasks.keySet().removeIf(id->id<=through);
-  });
- }
- @JavascriptInterface public void retouch(int teeth,String selections,boolean reset){
-  runOnUiThread(()->applyRetouch(teeth,selections,reset));
- }  @JavascriptInterface public void refresh(){runOnUiThread(()->quota());} }
+ @JavascriptInterface public void premiumTest(boolean enabled){runOnUiThread(()->setPremiumTest(enabled));} @JavascriptInterface public void adPage(boolean home){runOnUiThread(()->MainActivity.this.adPage(home));} @JavascriptInterface public void exitResult(){runOnUiThread(()->MainActivity.this.exitResult());} @JavascriptInterface public void bonus(boolean openPicker){runOnUiThread(()->MainActivity.this.bonus(false));} @JavascriptInterface public void bonusAndPick(){runOnUiThread(()->MainActivity.this.bonus(true));} @JavascriptInterface public void analyze(int id){runOnUiThread(()->analyzePhoto(id));} @JavascriptInterface public void camera(){runOnUiThread(()->capturePhoto());} @JavascriptInterface public void pick(boolean v){runOnUiThread(()->pickMedia(v));} @JavascriptInterface public void clear(){runOnUiThread(()->{if(worker==null&&!adBusy){selected=null;releaseCapturedPhoto();clearResult();}});} @JavascriptInterface public void develop(String q,String mode,boolean faces){runOnUiThread(()->begin(q,mode,faces));} @JavascriptInterface public void cancel(){runOnUiThread(()->{if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();});} @JavascriptInterface public void whiteLevel(int n){whitePercent=Math.max(0,Math.min(100,n));} @JavascriptInterface public void save(boolean clean,int effect,int amount,boolean jpg,int strength,int light){runOnUiThread(()->requestSave(clean,effect,amount,jpg,strength,light));} @JavascriptInterface public void open(){runOnUiThread(()->openSaved());} @JavascriptInterface public void fullscreen(int effect,int amount,int strength,int light){runOnUiThread(()->full(effect,amount,strength,light));} @JavascriptInterface public void retouch(int teeth,boolean reset){
+  runOnUiThread(()->applyRetouch(teeth,reset));
+ } @JavascriptInterface public void refresh(){runOnUiThread(()->quota());} }
  void analyzePhoto(int id){final Uri input=selected;if(input==null||video){js("onAnalysis",id,"Fotoğraf seçilemedi.",true);return;}new Thread(()->{Bitmap b=null,small=null;com.google.mlkit.vision.face.FaceDetector detector=null;try{b=decode(input,800);small=Engine.scale(b,Math.max(1,Math.round(b.getWidth()*Math.min(1f,256f/Math.max(b.getWidth(),b.getHeight())))),Math.max(1,Math.round(b.getHeight()*Math.min(1f,256f/Math.max(b.getWidth(),b.getHeight())))));int w=small.getWidth(),h=small.getHeight();double sum=0,ls=0,lss=0;int n=0;for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){float c=Retouch.lum(small.getPixel(x,y));double lap=4*c-Retouch.lum(small.getPixel(x-1,y))-Retouch.lum(small.getPixel(x+1,y))-Retouch.lum(small.getPixel(x,y-1))-Retouch.lum(small.getPixel(x,y+1));sum+=c;ls+=lap;lss+=lap*lap;n++;}StringBuilder msg=new StringBuilder();boolean warn=false;double mean=sum/Math.max(1,n),variance=lss/Math.max(1,n)-Math.pow(ls/Math.max(1,n),2);if(mean<48||mean>220){msg.append("• Işık koşulları zor; ayrıntılar sınırlı olabilir.\n");warn=true;}if(variance<35){msg.append("• Netlik düşük olabilir; kayıp ayrıntılar geri gelmeyebilir.\n");warn=true;}if(Math.min(b.getWidth(),b.getHeight())<160){msg.append("• Görüntü küçük; detaylar sınırlı olabilir.\n");warn=true;}detector=com.google.mlkit.vision.face.FaceDetection.getClient(new com.google.mlkit.vision.face.FaceDetectorOptions.Builder().setPerformanceMode(com.google.mlkit.vision.face.FaceDetectorOptions.PERFORMANCE_MODE_FAST).setMinFaceSize(.08f).build());java.util.List<com.google.mlkit.vision.face.Face> faces=com.google.android.gms.tasks.Tasks.await(detector.process(com.google.mlkit.vision.common.InputImage.fromBitmap(b,0)),8,java.util.concurrent.TimeUnit.SECONDS);if(faces.isEmpty()){msg.append("• Yüz algılanmadı. Genel HD geliştirme kullanılabilir; yüz restorasyonu uygulanmayabilir.");warn=true;}else{boolean angle=false;for(com.google.mlkit.vision.face.Face f:faces)if(Math.abs(f.getHeadEulerAngleY())>35||Math.abs(f.getHeadEulerAngleZ())>35)angle=true;msg.append("• ").append(faces.size()).append(" yüz algılandı.");if(angle){msg.append("\n• Yüz açısı restorasyonu sınırlayabilir.");warn=true;}}if(!warn)msg.append("\n• Ön analizde belirgin uyum sorunu bulunmadı.");js("onAnalysis",id,msg.toString(),warn);}catch(Exception e){js("onAnalysis",id,"Ön analiz tamamlanamadı. Genel geliştirmeyi deneyebilirsiniz.",true);}finally{if(detector!=null)detector.close();if(small!=null&&small!=b)small.recycle();if(b!=null)b.recycle();}}).start();}
  void pickMedia(boolean v){if(worker!=null||adBusy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(v?"video/*":"image/*").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,v?2:1);}
  @Override protected void onSaveInstanceState(Bundle state){
@@ -147,7 +138,7 @@ public class MainActivity extends Activity {
   if(selectedCapture!=null)selectedCapture.delete();
   selectedCapture=null;
  }
- void clearResult(){pendingToothMasks.clear();toothEdits.clear();autoTeeth=0;if(retouched!=null)retouched.delete();retouched=null;if(result!=null)result.delete();result=null;saved=null;before="";after="";paidSave=false;paidClean=false;counted=false;}
+ void clearResult(){if(retouched!=null)retouched.delete();retouched=null;if(result!=null)result.delete();result=null;saved=null;before="";after="";paidSave=false;paidClean=false;counted=false;}
  String name(Uri uri){try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return "Seçilen dosya";}
  Bitmap decode(Uri uri,int limit)throws Exception{return ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(d,i,s)->{d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);int w=i.getSize().getWidth(),h=i.getSize().getHeight();double k=Math.min(1.,limit/(double)Math.max(w,h));d.setTargetSize(Math.max(1,(int)Math.round(w*k)),Math.max(1,(int)Math.round(h*k)));});}
  String imageData(Bitmap bitmap,int cap){double k=Math.min(1.,cap/(double)Math.max(bitmap.getWidth(),bitmap.getHeight()));Bitmap b=Engine.scale(bitmap,(int)Math.round(bitmap.getWidth()*k),(int)Math.round(bitmap.getHeight()*k));ByteArrayOutputStream stream=new ByteArrayOutputStream();b.compress(Bitmap.CompressFormat.JPEG,88,stream);if(b!=bitmap)b.recycle();return "data:image/jpeg;base64,"+android.util.Base64.encodeToString(stream.toByteArray(),android.util.Base64.NO_WRAP);}
@@ -200,111 +191,13 @@ public class MainActivity extends Activity {
  Effects.mark(this,out);
 }try(OutputStream os=new FileOutputStream(tmp)){if(!out.compress(jpg?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,97,os))throw new IOException("Dosya yazılamadı");}}finally{if(original!=null)original.recycle();if(mixed!=null)mixed.recycle();if(out!=null)out.recycle();b.recycle();}export=tmp;}ContentValues values=new ContentValues();values.put(MediaStore.MediaColumns.DISPLAY_NAME,"REVELYRA_"+System.currentTimeMillis()+(v?".mp4":jpg?".jpg":".png"));values.put(MediaStore.MediaColumns.MIME_TYPE,v?"video/mp4":jpg?"image/jpeg":"image/png");values.put(MediaStore.MediaColumns.RELATIVE_PATH,v?"Movies/REVELYRA":"Pictures/REVELYRA");values.put(MediaStore.MediaColumns.IS_PENDING,1);uri=getContentResolver().insert(v?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);if(uri==null)throw new IOException("Galeri açılamadı");try(InputStream in=new FileInputStream(export);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Galeri dosyası açılamadı");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}values.clear();values.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(uri,values,null,null);final Uri finished=uri;uri=null;runOnUiThread(()->{worker=null;roll();if(!counted){consume(v);counted=true;}saved=finished;quota();js("onExportBusy",false);js("onSaved",true,"REVELYRA albümüne kaydedildi.");});}catch(Throwable e){if(uri!=null)getContentResolver().delete(uri,null,null);runOnUiThread(()->{worker=null;js("onExportBusy",false);js("onSaved",false,"Kaydedilemedi: "+reason(e)+". Reklam ödülün korunuyor.");});}finally{if(tmp!=null)tmp.delete();}});worker.start();}
  void openSaved(){if(saved==null)return;try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(saved,video?"video/mp4":"image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception e){js("onSaved",true,"REVELYRA albümünden açabilirsin.");}}
- private final LinkedHashMap<Integer,Retouch.ToothMask> pendingToothMasks=new LinkedHashMap<>();
- private int discardedToothRequest, autoTeeth;
- private final LinkedHashMap<Integer,ToothEdit> toothEdits=new LinkedHashMap<>();
-
- private static final class ToothEdit {
-  final Retouch.ToothMask mask;
-  final int intensity;
-
-  ToothEdit(Retouch.ToothMask mask,int intensity) {
-   this.mask=mask;
-   this.intensity=intensity;
-  }
- }
-
- // Keep the user's exact region. HybridPixels.whiten still protects non-enamel colors.
- static Retouch.ToothMask manualMask(Bitmap src,float x,float y,float width,float height) {
-  int w=src.getWidth(),h=src.getHeight();
-  int left=Math.max(0,(int)Math.floor(x*w)),top=Math.max(0,(int)Math.floor(y*h));
-  int right=Math.min(w,(int)Math.ceil((x+width)*w)),bottom=Math.min(h,(int)Math.ceil((y+height)*h));
-  if(right<=left||bottom<=top)return null;
-  Retouch.ToothMask mask=new Retouch.ToothMask(left,top,right-left,bottom-top);
-  java.util.Arrays.fill(mask.weights,(byte)255);
-  return mask;
- }
- void previewToothSelection(int request,float x,float y,float width,float height,float ax,float ay,float bx,float by,float fraction) {
-  if(result==null||video||worker!=null||adBusy) {
-   js("onToothSelection",request,"","Diş seçimi şu anda kullanılamıyor.");
-   return;
-  }
-  final File base=result;
-  worker=new Thread(()->{
-   Bitmap bitmap=null;
-   try {
-    bitmap=BitmapFactory.decodeFile(base.getAbsolutePath());
-    if(bitmap==null)throw new IOException("Fotoğraf okunamadı");
-    Retouch.ToothMask candidate=manualMask(bitmap,x,y,width,height);
-    if(candidate!=null && fraction>0) {
-     double startX=ax*bitmap.getWidth(),startY=ay*bitmap.getHeight();
-     double dx=bx*bitmap.getWidth()-startX,dy=by*bitmap.getHeight()-startY;
-     double length2=dx*dx+dy*dy;
-     int kept=0;
-     for(int row=0;row<candidate.height;row++) {
-      double py=candidate.top+row+0.5-startY;
-      for(int col=0;col<candidate.width;col++) {
-       int index=row*candidate.width+col;
-       if(candidate.weights[index]==0)continue;
-       double px=candidate.left+col+0.5-startX;
-       double along=px*dx+py*dy;
-       if(length2==0 || along<0 || along>length2 || Math.abs(px*dy-py*dx)>length2*fraction/2)
-        candidate.weights[index]=0;
-       else kept++;
-      }
-     }
-     if(kept==0)candidate=null;
-    }
-    final Retouch.ToothMask mask=candidate;
-    String preview=mask==null?"":mask.preview();
-    int w=bitmap.getWidth(),h=bitmap.getHeight();
-    runOnUiThread(()->{
-     worker=null;
-     if(!base.equals(result)||isDestroyed()||request<=discardedToothRequest)return;
-     if(mask!=null)pendingToothMasks.put(request,mask);
-     if(mask==null) {
-      js("onToothSelection",request,"","Diş bulunamadı. Biraz yakınlaşıp ağız bölgesini yeniden seç.");
-     } else {
-      js("onToothSelection",request,preview,"",mask.left/(float)w,mask.top/(float)h,
-        mask.width/(float)w,mask.height/(float)h);
-     }
-    });
-   } catch(Exception|OutOfMemoryError problem) {
-    runOnUiThread(()->{
-     worker=null;
-     if(base.equals(result))js("onToothSelection",request,"","Diş alanı incelenemedi. Yeniden dene.");
-    });
-   } finally {
-    if(bitmap!=null)bitmap.recycle();
-   }
-  });
-  worker.start();
- }
-
- void applyRetouch(int teeth,String selections,boolean reset) {
+ void applyRetouch(int teeth,boolean reset) {
   if(result==null||video||worker!=null||adBusy) {
    js("onRetouchError","Rötuş şu anda kullanılamıyor.");
    return;
   }
   int intensity=Math.max(0,Math.min(100,teeth));
-  boolean autoMode=selections.isEmpty();
-  int automatic=reset?0:autoMode?100:autoTeeth;
-  LinkedHashMap<Integer,ToothEdit> edits=new LinkedHashMap<>();
-  if(!reset)edits.putAll(toothEdits);
-  if(!autoMode&&!reset) {
-   try {
-    for(String token:selections.split(",")) {
-     int id=Integer.parseInt(token);
-     ToothEdit previous=edits.get(id);
-     Retouch.ToothMask mask=previous!=null?previous.mask:pendingToothMasks.get(id);
-     if(mask==null)throw new IllegalArgumentException();
-     edits.put(id,new ToothEdit(mask,100));
-    }
-   } catch(IllegalArgumentException invalidSelection) {
-    js("onRetouchError","Diş seçiminin süresi doldu. Alanları yeniden seç.");
-    return;
-   }
-  }
+  int automatic=reset||intensity==0?0:100;
   final File base=result;
   js("onRetouchBusy",true);
   worker=new Thread(()->{
@@ -315,16 +208,15 @@ public class MainActivity extends Activity {
     if(original==null)throw new IOException("Fotoğraf okunamadı");
     Retouch.Output out=Retouch.apply(original,automatic);
     edited=out.bitmap;
-    if(automatic>0&&!out.teeth&&autoMode) {
+    if(automatic>0&&!out.teeth) {
      runOnUiThread(()->{
       worker=null;
-      js("onFaceMissing","Görünür diş bulunamadı. Diş alanını elle seçip yeniden uygula.");
+      js("onFaceMissing","Görünür diş bulunamadı. Dişlerin net göründüğü bir fotoğraf dene.");
      });
      return;
     }
-    for(ToothEdit edit:edits.values())Retouch.applySelection(original,edited,edit.intensity,edit.mask);
     if(Thread.currentThread().isInterrupted())throw new IOException("Rötuş iptal edildi");
-    boolean changed=comparePixels(original,edited)>0;
+    boolean changed=automatic>0&&out.teeth;
     if(changed) {
      tmp=File.createTempFile("retouched_",".png",getCacheDir());
      try(OutputStream os=new FileOutputStream(tmp)) {
@@ -343,10 +235,6 @@ public class MainActivity extends Activity {
      }
      if(retouched!=null)retouched.delete();
      retouched=finished;
-     autoTeeth=automatic;
-     toothEdits.clear();
-     toothEdits.putAll(edits);
-     pendingToothMasks.clear();
      whitePercent=intensity;js("onRetouched",preview,message,changed,intensity);
     });
    } catch(Throwable error) {

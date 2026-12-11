@@ -10,7 +10,7 @@ final class HybridPixels {
  static float faceWeight(float x,float y,int original){float dx=(x-256)/127f,dy=(y-266)/86f;float oval=clamp((1-dx*dx-dy*dy)*2.5f);float r=ch(original,16),g=ch(original,8),b=ch(original,0);float skin=clamp((r-b+7)/23)*clamp((r-g+8)/16)*clamp((lum(original)-45)/45);return .65f*oval*skin;}
  static float toothConfidence(int c){
   float r=ch(c,16),g=ch(c,8),b=ch(c,0),y=lum(c);
-  return clamp((y-75)/55)*clamp((36-(r-g))/18)*clamp((95-(r-b))/40)*clamp((g-b+22)/22);
+  return clamp((y-60)/55)*clamp((40-(r-g))/20)*clamp((105-(r-b))/42)*clamp((g-b+22)/22);
  }
  static int whiten(int c,int percent,float mask){
   float slider=clamp(percent/100f);
@@ -20,9 +20,9 @@ final class HybridPixels {
   if(amount<=0)return c;
   float r=ch(c,16),g=ch(c,8),b=ch(c,0),y=lum(c);
   float yellow=Math.max(0,(r+g)*.5f-b);
-  float yellowCorrection=Math.min(49,yellow)*amount;
+  float yellowCorrection=Math.min(65,yellow)*amount;
   float redCorrection=Math.min(18,Math.max(0,r-g))*.65f*amount;
-  float lift=Math.min(26,Math.max(0,242-y)*.48f)*amount;
+  float lift=Math.min(40,Math.max(0,246-y)*.65f)*amount;
   return rgb(r-yellowCorrection*.114f-redCorrection*.701f+lift,
    g-yellowCorrection*.114f+redCorrection*.299f+lift,
    b+yellowCorrection*.886f+redCorrection*.299f+lift);
