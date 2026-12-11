@@ -51,7 +51,7 @@ final class Engine implements AutoCloseable {
   float k=Math.min(1f,1024f/Math.max(source.getWidth(),source.getHeight()));
   Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
   List<Face> found;
-  FaceDetector detector=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).setMinFaceSize(.05f).build());
+  FaceDetector detector=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL).setMinFaceSize(.05f).build());
   int pw=probe.getWidth(),ph=probe.getHeight();
   try{
    found=Tasks.await(detector.process(InputImage.fromBitmap(probe,0)),30,TimeUnit.SECONDS);
@@ -98,7 +98,12 @@ final class Engine implements AutoCloseable {
   FaceLandmark left=face.getLandmark(FaceLandmark.MOUTH_LEFT);
   FaceLandmark right=face.getLandmark(FaceLandmark.MOUTH_RIGHT);
   FaceLandmark bottom=face.getLandmark(FaceLandmark.MOUTH_BOTTOM);
-  if(left==null||right==null||bottom==null)return;
+  List<PointF> inner=Retouch.points(face,FaceContour.LOWER_LIP_TOP,sx,sy);
+  List<PointF> outer=Retouch.points(face,FaceContour.LOWER_LIP_BOTTOM,sx,sy);
+  if(left==null||right==null||bottom==null){
+   softenLipContour(enhanced,inner,outer);
+   return;
+  }
 
   PointF l=left.getPosition(),r=right.getPosition(),b=bottom.getPosition();
   float dx=(r.x-l.x)*sx,dy=(r.y-l.y)*sy;
@@ -113,7 +118,78 @@ final class Engine implements AutoCloseable {
   float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
   blendOriginalFeature(source,output,cx,cy,rx,ry,angle,
    new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.80f,1});
-  softenLowerLip(enhanced,b.x*sx,b.y*sy,dx/width,dy/width,width,depth);
+  if(!softenLipContour(enhanced,inner,outer)){
+   softenLowerLip(enhanced,b.x*sx,b.y*sy,dx/width,dy/width,width,depth);
+  }
+ }
+
+ // Use the two lip edges so a tilted or asymmetric smile does not shift the repair area.
+ boolean softenLipContour(Bitmap image,List<PointF> inner,List<PointF> outer)throws IOException{
+  if(inner.size()<3||outer.size()<3)return false;
+  inner.sort(Comparator.comparingDouble(point->point.x));
+  outer.sort(Comparator.comparingDouble(point->point.x));
+  float start=Math.max(inner.get(0).x,outer.get(0).x);
+  float end=Math.min(inner.get(inner.size()-1).x,outer.get(outer.size()-1).x);
+  if(end-start<24)return false;
+  float minY=Float.POSITIVE_INFINITY,maxY=Float.NEGATIVE_INFINITY;
+  for(PointF point:inner)minY=Math.min(minY,point.y);
+  for(PointF point:outer)maxY=Math.max(maxY,point.y);
+  int left=Math.max(0,(int)Math.ceil(start)),right=Math.min(image.getWidth(),(int)Math.floor(end));
+  int top=Math.max(0,(int)Math.floor(minY)),bottom=Math.min(image.getHeight(),(int)Math.ceil(maxY));
+  if(right-left<8||bottom-top<5)return false;
+  int width=right-left,height=bottom-top;
+  float[] upper=new float[width],lower=new float[width];
+  for(int x=0;x<width;x++){
+   upper[x]=contourY(inner,left+x+.5f)-top;
+   lower[x]=contourY(outer,left+x+.5f)-top;
+  }
+  int[] pixels=new int[width*height],row=new int[width];
+  image.getPixels(pixels,0,width,left,top,width,height);
+  int radius=Math.max(2,Math.round((end-start)*.047f));
+  for(int y=0;y<height;y++){
+   check();
+   System.arraycopy(pixels,y*width,row,0,width);
+   for(int x=radius;x<width-radius;x++){
+    float edge=Math.min(y+.5f-upper[x],lower[x]-y-.5f);
+    int original=pixels[y*width+x];
+    if(edge<1||!lipColor(original))continue;
+    int tone=luma(original),red=0,green=0,blue=0,count=0,brighter=0,darker=0;
+    for(int slope=-1;slope<=1;slope++){
+     int offset=slope*(radius/2);
+     int near=y-offset,far=y+offset;
+     int aColumn=x-radius,bColumn=x+radius;
+     if(near<0||near>=height||far<0||far>=height||
+      near<upper[aColumn]+1||near>lower[aColumn]-1||far<upper[bColumn]+1||far>lower[bColumn]-1)continue;
+     int a=pixels[near*width+aColumn],b=pixels[far*width+bColumn];
+     if(!lipColor(a)||!lipColor(b))continue;
+     int aDelta=luma(a)-tone,bDelta=luma(b)-tone;
+     if(Math.abs(aDelta-bDelta)>46)continue;
+     if(Math.min(aDelta,bDelta)>=5)brighter++;
+     if(Math.max(aDelta,bDelta)<=-5)darker++;
+     red+=((a>>16)&255)+((b>>16)&255);
+     green+=((a>>8)&255)+((b>>8)&255);
+     blue+=(a&255)+(b&255);
+     count++;
+    }
+    if(Math.max(brighter,darker)<2||Math.min(brighter,darker)>0)continue;
+    int rr=red/(2*count),gg=green/(2*count),bb=blue/(2*count);
+    int estimate=0xff000000|(rr<<16)|(gg<<8)|bb;
+    float weight=.96f*Math.min(1f,edge/Math.max(2,(lower[x]-upper[x])*.12f))
+     *Math.min(1f,Math.abs(luma(estimate)-tone)/14f);
+    row[x]=(original&0xff000000)|(mix((original>>16)&255,rr,weight)<<16)
+     |(mix((original>>8)&255,gg,weight)<<8)|mix(original&255,bb,weight);
+   }
+   image.setPixels(row,0,width,left,top+y,width,1);
+  }
+  return true;
+ }
+
+ static float contourY(List<PointF> edge,float x){
+  for(int i=1;i<edge.size();i++){
+   PointF a=edge.get(i-1),b=edge.get(i);
+   if(x<=b.x&&b.x>a.x)return a.y+(b.y-a.y)*(x-a.x)/(b.x-a.x);
+  }
+  return edge.get(edge.size()-1).y;
  }
 
  // Fade small tonal outliers inside the lower lip using matching pixels on both sides.
