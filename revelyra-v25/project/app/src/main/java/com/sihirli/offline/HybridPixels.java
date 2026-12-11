@@ -13,12 +13,18 @@ final class HybridPixels {
   return clamp((y-75)/55)*clamp((36-(r-g))/18)*clamp((95-(r-b))/40)*clamp((g-b+22)/22);
  }
  static int whiten(int c,int percent,float mask){
-  float amount=clamp(percent/100f)*clamp(mask)*toothConfidence(c);
+  float slider=clamp(percent/100f);
+  // Give low presets more effect without applying a hard minimum.
+  float strength=slider*(2-slider);
+  float amount=strength*clamp(mask)*toothConfidence(c);
   if(amount<=0)return c;
   float r=ch(c,16),g=ch(c,8),b=ch(c,0),y=lum(c);
   float yellow=Math.max(0,(r+g)*.5f-b);
-  float correction=Math.min(39,yellow*.82f)*amount;
-  float lift=Math.min(13,Math.max(0,236-y)*.14f)*amount;
-  return rgb(r-correction*.114f+lift,g-correction*.114f+lift,b+correction*.886f+lift);
+  float yellowCorrection=Math.min(49,yellow)*amount;
+  float redCorrection=Math.min(18,Math.max(0,r-g))*.65f*amount;
+  float lift=Math.min(26,Math.max(0,242-y)*.48f)*amount;
+  return rgb(r-yellowCorrection*.114f-redCorrection*.701f+lift,
+   g-yellowCorrection*.114f+redCorrection*.299f+lift,
+   b+yellowCorrection*.886f+redCorrection*.299f+lift);
  }
 }
