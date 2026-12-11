@@ -89,12 +89,12 @@ final class Engine implements AutoCloseable {
   status.show("Göz ve ağız dokusu korunuyor • %98");
   for(Face face:ordered){
    check();
-   preserveMouth(face,source,destination,sx,sy);
+   preserveMouth(face,source,output,destination,sx,sy);
    preserveEyes(face,source,output,destination,sx,sy);
   }
  }
  // Copy the original mouth directly into output space, bypassing the 512 px face crop.
- void preserveMouth(Face face,Bitmap source,Canvas output,float sx,float sy){
+ void preserveMouth(Face face,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy)throws IOException{
   FaceLandmark left=face.getLandmark(FaceLandmark.MOUTH_LEFT);
   FaceLandmark right=face.getLandmark(FaceLandmark.MOUTH_RIGHT);
   FaceLandmark bottom=face.getLandmark(FaceLandmark.MOUTH_BOTTOM);
@@ -113,7 +113,64 @@ final class Engine implements AutoCloseable {
   float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
   blendOriginalFeature(source,output,cx,cy,rx,ry,angle,
    new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.80f,1});
+  softenLowerLip(enhanced,b.x*sx,b.y*sy,dx/width,dy/width,width,depth);
  }
+
+ // Fade small tonal outliers inside the lower lip using matching pixels on both sides.
+ void softenLowerLip(Bitmap image,float x,float y,float axisX,float axisY,float mouthWidth,float depth)throws IOException{
+  if(mouthWidth<32||Math.abs(depth)<mouthWidth*.045f)return;
+  float downX=-axisY*Math.signum(depth),downY=axisX*Math.signum(depth);
+  float lipDepth=Math.abs(depth);
+  float cx=x-downX*lipDepth*.32f,cy=y-downY*lipDepth*.32f;
+  float rx=mouthWidth*.30f,ry=lipDepth*.29f;
+  int radius=Math.max(1,Math.min(Math.round(mouthWidth*.034f),Math.round(lipDepth*.22f)));
+  int extent=(int)Math.ceil(Math.hypot(rx,ry))+radius+1;
+  int left=Math.max(0,(int)cx-extent),top=Math.max(0,(int)cy-extent);
+  int right=Math.min(image.getWidth(),(int)cx+extent+1),bottom=Math.min(image.getHeight(),(int)cy+extent+1);
+  if(right-left<=2*radius||bottom-top<=2*radius)return;
+  int width=right-left,height=bottom-top;
+  int[] pixels=new int[width*height],row=new int[width];
+  image.getPixels(pixels,0,width,left,top,width,height);
+  int[] offsets={radius,radius*width,radius*(width-1),radius*(width+1)};
+  for(int py=radius;py<height-radius;py++){
+   check();
+   System.arraycopy(pixels,py*width,row,0,width);
+   for(int px=radius;px<width-radius;px++){
+    float dx=left+px+.5f-cx,dy=top+py+.5f-cy;
+    float along=(dx*axisX+dy*axisY)/rx,across=(dx*downX+dy*downY)/ry;
+    float distance=along*along+across*across;
+    if(distance>=1)continue;
+    int index=py*width+px,original=pixels[index],tone=luma(original);
+    int red=0,green=0,blue=0,count=0,direction=0;
+    for(int offset:offsets){
+     int a=pixels[index-offset],b=pixels[index+offset];
+     // Reject teeth, skin and the dark mouth opening as replacement samples.
+     if(!lipColor(a)||!lipColor(b)||Math.abs(luma(a)-luma(b))>13)continue;
+     int delta=(luma(a)+luma(b))/2-tone;
+     if(Math.abs(delta)<9||Math.abs(delta)>48)continue;
+     int sign=Integer.signum(delta);
+     if(direction!=0&&sign!=direction)continue;
+     direction=sign;
+     red+=((a>>16)&255)+((b>>16)&255);
+     green+=((a>>8)&255)+((b>>8)&255);
+     blue+=(a&255)+(b&255);
+     count++;
+    }
+    if(count<3||tone<45||tone>224)continue;
+    float weight=.70f*Math.min(1f,(1-distance)*2);
+    row[px]=(original&0xff000000)|(mix((original>>16)&255,red/(2*count),weight)<<16)
+     |(mix((original>>8)&255,green/(2*count),weight)<<8)|mix(original&255,blue/(2*count),weight);
+   }
+   image.setPixels(row,0,width,left,top+py,width,1);
+  }
+ }
+
+ static boolean lipColor(int pixel){
+  int red=(pixel>>16)&255,green=(pixel>>8)&255,blue=pixel&255;
+  int tone=luma(pixel);
+  return tone>=55&&tone<=215&&red-green>=18&&red-blue>=12;
+ }
+
  void preserveEyes(Face face,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy)throws IOException{
   FaceLandmark left=face.getLandmark(FaceLandmark.LEFT_EYE);
   FaceLandmark right=face.getLandmark(FaceLandmark.RIGHT_EYE);

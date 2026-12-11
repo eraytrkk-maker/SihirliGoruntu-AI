@@ -23,8 +23,21 @@ final class Effects {
   int edge=Math.min(out.getWidth(),out.getHeight());
   int height=Math.max(1,Math.round(edge*.085f));
   int width=Math.max(1,Math.round(height*brand.getIntrinsicWidth()/(float)brand.getIntrinsicHeight()));
+  Canvas canvas=new Canvas(out);
+  Paint text=new Paint(Paint.ANTI_ALIAS_FLAG);
+  text.setTypeface(Typeface.create("serif",Typeface.BOLD));
+  text.setTextSize(height*.63f);
+  String suffix="evelyra";
+  float gap=height*.02f;
   int margin=Math.round(edge*.025f),right=out.getWidth()-margin,bottom=out.getHeight()-margin;
-  brand.setBounds(right-width,bottom-height,right,bottom);
-  brand.draw(new Canvas(out));
+  int iconRight=right-(int)Math.ceil(text.measureText(suffix)+gap);
+  brand.setBounds(iconRight-width,bottom-height,iconRight,bottom);
+  brand.draw(canvas);
+
+  float baseline=bottom-height*3f/72;
+  text.setShadowLayer(height*.025f,0,height*.01f,0x991D1019);
+  text.setShader(new LinearGradient(0,baseline-height*.42f,0,baseline,
+   0xE6FFE9BC,0xE6C38560,Shader.TileMode.CLAMP));
+  canvas.drawText(suffix,iconRight+gap,baseline,text);
  }
 }
