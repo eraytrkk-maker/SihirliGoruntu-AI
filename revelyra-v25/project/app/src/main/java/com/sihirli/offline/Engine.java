@@ -90,7 +90,7 @@ final class Engine implements AutoCloseable {
   for(Face face:ordered){
    check();
    preserveMouth(face,source,destination,sx,sy);
-   preserveEyes(face,source,destination,sx,sy);
+   preserveEyes(face,source,output,destination,sx,sy);
   }
  }
  // Copy the original mouth directly into output space, bypassing the 512 px face crop.
@@ -114,7 +114,7 @@ final class Engine implements AutoCloseable {
   blendOriginalFeature(source,output,cx,cy,rx,ry,angle,
    new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.80f,1});
  }
- void preserveEyes(Face face,Bitmap source,Canvas output,float sx,float sy){
+ void preserveEyes(Face face,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy)throws IOException{
   FaceLandmark left=face.getLandmark(FaceLandmark.LEFT_EYE);
   FaceLandmark right=face.getLandmark(FaceLandmark.RIGHT_EYE);
   if(left==null||right==null)return;
@@ -126,10 +126,52 @@ final class Engine implements AutoCloseable {
   float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
   // Keep the iris close to the source and gradually blend the eyelids into the restored face.
   float rx=distance*.25f,ry=distance*.15f;
+  float direction=dx<0?-1f:1f;
+  float axisX=dx/distance*direction,axisY=dy/distance*direction;
+  restoreEyelidShadows(source,enhanced,output,l.x*sx,l.y*sy,distance,axisX,axisY);
+  restoreEyelidShadows(source,enhanced,output,r.x*sx,r.y*sy,distance,axisX,axisY);
   int[] colors={0xf5ffffff,0xeaffffff,0x8cffffff,0x31ffffff,0x0cffffff,0x00ffffff};
   float[] stops={0,.23f,.44f,.64f,.84f,1};
   blendOriginalFeature(source,output,l.x*sx,l.y*sy,rx,ry,angle,colors,stops);
   blendOriginalFeature(source,output,r.x*sx,r.y*sy,rx,ry,angle,colors,stops);
+ }
+ // Correct new dark spill around the upper lid without softening unchanged skin.
+ void restoreEyelidShadows(Bitmap source,Bitmap enhanced,Canvas output,float cx,float cy,float distance,float axisX,float axisY)throws IOException{
+  float lidOffset=distance*.075f;
+  cx+=axisY*lidOffset;
+  cy-=axisX*lidOffset;
+  float rx=distance*.30f,ry=distance*.18f;
+  float extent=(float)Math.hypot(rx,ry)+1;
+  int left=Math.max(0,(int)Math.floor(cx-extent)),top=Math.max(0,(int)Math.floor(cy-extent));
+  int right=Math.min(enhanced.getWidth(),(int)Math.ceil(cx+extent)),bottom=Math.min(enhanced.getHeight(),(int)Math.ceil(cy+extent));
+  if(left>=right||top>=bottom)return;
+  int width=right-left,height=bottom-top;
+  Bitmap region=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+  try{
+   Canvas original=new Canvas(region);
+   original.translate(-left,-top);
+   Paint sampling=new Paint(Paint.FILTER_BITMAP_FLAG);
+   original.drawBitmap(source,null,new Rect(0,0,enhanced.getWidth(),enhanced.getHeight()),sampling);
+   int[] originalRow=new int[width],enhancedRow=new int[width];
+   for(int row=0;row<height;row++){
+    check();
+    region.getPixels(originalRow,0,width,0,row,width,1);
+    enhanced.getPixels(enhancedRow,0,width,left,top+row,width,1);
+    float dy=top+row+.5f-cy;
+    for(int col=0;col<width;col++){
+     float dx=left+col+.5f-cx;
+     float u=(dx*axisX+dy*axisY)/rx,v=(-dx*axisY+dy*axisX)/ry;
+     float edge=HybridPixels.clamp((1f-u*u-v*v)/.40f);
+     int pixel=originalRow[col];
+     float darkness=HybridPixels.lum(pixel)-HybridPixels.lum(enhancedRow[col]);
+     float spill=HybridPixels.clamp((darkness-4f)/15f);
+     int alpha=Math.round(((pixel>>>24)&255)*edge*spill);
+     originalRow[col]=(pixel&0x00ffffff)|(alpha<<24);
+    }
+    region.setPixels(originalRow,0,width,0,row,width,1);
+   }
+   output.drawBitmap(region,left,top,null);
+  }finally{region.recycle();}
  }
  void blendOriginalFeature(Bitmap source,Canvas output,float cx,float cy,float rx,float ry,float angle,int[] colors,float[] stops){
   float extent=(float)Math.hypot(rx,ry)+1;
