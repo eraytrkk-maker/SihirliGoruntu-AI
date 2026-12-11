@@ -214,6 +214,16 @@ public class MainActivity extends Activity {
   }
  }
 
+ // Keep the user's exact region. HybridPixels.whiten still protects non-enamel colors.
+ static Retouch.ToothMask manualMask(Bitmap src,float x,float y,float width,float height) {
+  int w=src.getWidth(),h=src.getHeight();
+  int left=Math.max(0,(int)Math.floor(x*w)),top=Math.max(0,(int)Math.floor(y*h));
+  int right=Math.min(w,(int)Math.ceil((x+width)*w)),bottom=Math.min(h,(int)Math.ceil((y+height)*h));
+  if(right<=left||bottom<=top)return null;
+  Retouch.ToothMask mask=new Retouch.ToothMask(left,top,right-left,bottom-top);
+  java.util.Arrays.fill(mask.weights,(byte)255);
+  return mask;
+ }
  void previewToothSelection(int request,float x,float y,float width,float height,float ax,float ay,float bx,float by,float fraction) {
   if(result==null||video||worker!=null||adBusy) {
    js("onToothSelection",request,"","Diş seçimi şu anda kullanılamıyor.");
@@ -225,7 +235,7 @@ public class MainActivity extends Activity {
    try {
     bitmap=BitmapFactory.decodeFile(base.getAbsolutePath());
     if(bitmap==null)throw new IOException("Fotoğraf okunamadı");
-    Retouch.ToothMask candidate=Retouch.detectTeeth(bitmap,x,y,width,height);
+    Retouch.ToothMask candidate=manualMask(bitmap,x,y,width,height);
     if(candidate!=null && fraction>0) {
      double startX=ax*bitmap.getWidth(),startY=ay*bitmap.getHeight();
      double dx=bx*bitmap.getWidth()-startX,dy=by*bitmap.getHeight()-startY;
@@ -243,7 +253,7 @@ public class MainActivity extends Activity {
        else kept++;
       }
      }
-     if(kept<5)candidate=null;
+     if(kept==0)candidate=null;
     }
     final Retouch.ToothMask mask=candidate;
     String preview=mask==null?"":mask.preview();
