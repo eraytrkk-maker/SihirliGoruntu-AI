@@ -15,6 +15,7 @@ import com.google.android.gms.ads.rewarded.*;
 import com.google.android.gms.ads.interstitial.*;
 import java.io.*;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import org.json.JSONObject;
 
 public class MainActivity extends Activity {
@@ -90,8 +91,8 @@ public class MainActivity extends Activity {
  @JavascriptInterface public void premiumTest(boolean enabled){runOnUiThread(()->setPremiumTest(enabled));} @JavascriptInterface public void adPage(boolean home){runOnUiThread(()->MainActivity.this.adPage(home));} @JavascriptInterface public void exitResult(){runOnUiThread(()->MainActivity.this.exitResult());} @JavascriptInterface public void bonus(boolean openPicker){runOnUiThread(()->MainActivity.this.bonus(false));} @JavascriptInterface public void bonusAndPick(){runOnUiThread(()->MainActivity.this.bonus(true));} @JavascriptInterface public void analyze(int id){runOnUiThread(()->analyzePhoto(id));} @JavascriptInterface public void camera(){runOnUiThread(()->capturePhoto());} @JavascriptInterface public void pick(boolean v){runOnUiThread(()->pickMedia(v));} @JavascriptInterface public void clear(){runOnUiThread(()->{if(worker==null&&!adBusy){selected=null;releaseCapturedPhoto();clearResult();}});} @JavascriptInterface public void develop(String q,String mode,boolean faces){runOnUiThread(()->begin(q,mode,faces));} @JavascriptInterface public void cancel(){runOnUiThread(()->{if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();});} @JavascriptInterface public void save(boolean clean,int effect,int amount,boolean jpg,int strength,int light){runOnUiThread(()->requestSave(clean,effect,amount,jpg,strength,light));} @JavascriptInterface public void open(){runOnUiThread(()->openSaved());} @JavascriptInterface public void fullscreen(int effect,int amount,int strength,int light){runOnUiThread(()->full(effect,amount,strength,light));} @JavascriptInterface public void detectTeeth(int request,float x,float y,float width,float height){
   runOnUiThread(()->previewToothSelection(request,x,y,width,height));
  }
- @JavascriptInterface public void retouch(int blemish,int skin,int teeth,int selection){
-  runOnUiThread(()->applyRetouch(blemish,skin,teeth,selection));
+ @JavascriptInterface public void retouch(int teeth,int selection,boolean reset){
+  runOnUiThread(()->applyRetouch(teeth,selection,reset));
  }  @JavascriptInterface public void refresh(){runOnUiThread(()->quota());} }
  void analyzePhoto(int id){final Uri input=selected;if(input==null||video){js("onAnalysis",id,"Fotoğraf seçilemedi.",true);return;}new Thread(()->{Bitmap b=null,small=null;com.google.mlkit.vision.face.FaceDetector detector=null;try{b=decode(input,800);small=Engine.scale(b,Math.max(1,Math.round(b.getWidth()*Math.min(1f,256f/Math.max(b.getWidth(),b.getHeight())))),Math.max(1,Math.round(b.getHeight()*Math.min(1f,256f/Math.max(b.getWidth(),b.getHeight())))));int w=small.getWidth(),h=small.getHeight();double sum=0,ls=0,lss=0;int n=0;for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){float c=Retouch.lum(small.getPixel(x,y));double lap=4*c-Retouch.lum(small.getPixel(x-1,y))-Retouch.lum(small.getPixel(x+1,y))-Retouch.lum(small.getPixel(x,y-1))-Retouch.lum(small.getPixel(x,y+1));sum+=c;ls+=lap;lss+=lap*lap;n++;}StringBuilder msg=new StringBuilder();boolean warn=false;double mean=sum/Math.max(1,n),variance=lss/Math.max(1,n)-Math.pow(ls/Math.max(1,n),2);if(mean<48||mean>220){msg.append("• Işık koşulları zor; ayrıntılar sınırlı olabilir.\n");warn=true;}if(variance<35){msg.append("• Netlik düşük olabilir; kayıp ayrıntılar geri gelmeyebilir.\n");warn=true;}if(Math.min(b.getWidth(),b.getHeight())<160){msg.append("• Görüntü küçük; detaylar sınırlı olabilir.\n");warn=true;}detector=com.google.mlkit.vision.face.FaceDetection.getClient(new com.google.mlkit.vision.face.FaceDetectorOptions.Builder().setPerformanceMode(com.google.mlkit.vision.face.FaceDetectorOptions.PERFORMANCE_MODE_FAST).setMinFaceSize(.08f).build());java.util.List<com.google.mlkit.vision.face.Face> faces=com.google.android.gms.tasks.Tasks.await(detector.process(com.google.mlkit.vision.common.InputImage.fromBitmap(b,0)),8,java.util.concurrent.TimeUnit.SECONDS);if(faces.isEmpty()){msg.append("• Yüz algılanmadı. Genel HD geliştirme kullanılabilir; yüz restorasyonu uygulanmayabilir.");warn=true;}else{boolean angle=false;for(com.google.mlkit.vision.face.Face f:faces)if(Math.abs(f.getHeadEulerAngleY())>35||Math.abs(f.getHeadEulerAngleZ())>35)angle=true;msg.append("• ").append(faces.size()).append(" yüz algılandı.");if(angle){msg.append("\n• Yüz açısı restorasyonu sınırlayabilir.");warn=true;}}if(!warn)msg.append("\n• Ön analizde belirgin uyum sorunu bulunmadı.");js("onAnalysis",id,msg.toString(),warn);}catch(Exception e){js("onAnalysis",id,"Ön analiz tamamlanamadı. Genel geliştirmeyi deneyebilirsiniz.",true);}finally{if(detector!=null)detector.close();if(small!=null&&small!=b)small.recycle();if(b!=null)b.recycle();}}).start();}
  void pickMedia(boolean v){if(worker!=null||adBusy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(v?"video/*":"image/*").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,v?2:1);}
@@ -121,7 +122,7 @@ public class MainActivity extends Activity {
   if(selectedCapture!=null)selectedCapture.delete();
   selectedCapture=null;
  }
- void clearResult(){pendingToothMask=null;approvedToothMask=null;if(retouched!=null)retouched.delete();retouched=null;if(result!=null)result.delete();result=null;saved=null;before="";after="";paidSave=false;paidClean=false;counted=false;}
+ void clearResult(){pendingToothMask=null;toothEdits.clear();autoTeeth=0;if(retouched!=null)retouched.delete();retouched=null;if(result!=null)result.delete();result=null;saved=null;before="";after="";paidSave=false;paidClean=false;counted=false;}
  String name(Uri uri){try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return "Seçilen dosya";}
  Bitmap decode(Uri uri,int limit)throws Exception{return ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(d,i,s)->{d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);int w=i.getSize().getWidth(),h=i.getSize().getHeight();double k=Math.min(1.,limit/(double)Math.max(w,h));d.setTargetSize(Math.max(1,(int)Math.round(w*k)),Math.max(1,(int)Math.round(h*k)));});}
  String imageData(Bitmap bitmap,int cap){double k=Math.min(1.,cap/(double)Math.max(bitmap.getWidth(),bitmap.getHeight()));Bitmap b=Engine.scale(bitmap,(int)Math.round(bitmap.getWidth()*k),(int)Math.round(bitmap.getHeight()*k));ByteArrayOutputStream stream=new ByteArrayOutputStream();b.compress(Bitmap.CompressFormat.JPEG,88,stream);if(b!=bitmap)b.recycle();return "data:image/jpeg;base64,"+android.util.Base64.encodeToString(stream.toByteArray(),android.util.Base64.NO_WRAP);}
@@ -174,8 +175,19 @@ public class MainActivity extends Activity {
  Effects.mark(this,out);
 }try(OutputStream os=new FileOutputStream(tmp)){if(!out.compress(jpg?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,97,os))throw new IOException("Dosya yazılamadı");}}finally{if(original!=null)original.recycle();if(mixed!=null)mixed.recycle();if(out!=null)out.recycle();b.recycle();}export=tmp;}ContentValues values=new ContentValues();values.put(MediaStore.MediaColumns.DISPLAY_NAME,"REVELYRA_"+System.currentTimeMillis()+(v?".mp4":jpg?".jpg":".png"));values.put(MediaStore.MediaColumns.MIME_TYPE,v?"video/mp4":jpg?"image/jpeg":"image/png");values.put(MediaStore.MediaColumns.RELATIVE_PATH,v?"Movies/REVELYRA":"Pictures/REVELYRA");values.put(MediaStore.MediaColumns.IS_PENDING,1);uri=getContentResolver().insert(v?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);if(uri==null)throw new IOException("Galeri açılamadı");try(InputStream in=new FileInputStream(export);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Galeri dosyası açılamadı");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}values.clear();values.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(uri,values,null,null);final Uri finished=uri;uri=null;runOnUiThread(()->{worker=null;roll();if(!counted){consume(v);counted=true;}saved=finished;quota();js("onExportBusy",false);js("onSaved",true,"REVELYRA albümüne kaydedildi.");});}catch(Throwable e){if(uri!=null)getContentResolver().delete(uri,null,null);runOnUiThread(()->{worker=null;js("onExportBusy",false);js("onSaved",false,"Kaydedilemedi: "+reason(e)+". Reklam ödülün korunuyor.");});}finally{if(tmp!=null)tmp.delete();}});worker.start();}
  void openSaved(){if(saved==null)return;try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(saved,video?"video/mp4":"image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception e){js("onSaved",true,"REVELYRA albümünden açabilirsin.");}}
- private Retouch.ToothMask pendingToothMask, approvedToothMask;
- private int pendingToothId, approvedToothId;
+ private Retouch.ToothMask pendingToothMask;
+ private int pendingToothId, autoTeeth;
+ private final LinkedHashMap<Integer,ToothEdit> toothEdits=new LinkedHashMap<>();
+
+ private static final class ToothEdit {
+  final Retouch.ToothMask mask;
+  final int intensity;
+
+  ToothEdit(Retouch.ToothMask mask,int intensity) {
+   this.mask=mask;
+   this.intensity=intensity;
+  }
+ }
 
  void previewToothSelection(int request,float x,float y,float width,float height) {
   if(result==null||video||worker!=null||adBusy) {
@@ -216,13 +228,81 @@ public class MainActivity extends Activity {
   worker.start();
  }
 
- void applyRetouch(int blemish,int skin,int teeth,int selection){if(result==null||video||worker!=null||adBusy){js("onRetouchError","Rötuş şu anda kullanılamıyor.");return;}final int a=Math.max(0,Math.min(100,blemish)),b=Math.max(0,Math.min(100,skin)),c=Math.max(0,Math.min(100,teeth));if(selection!=0&&pendingToothMask!=null&&selection==pendingToothId){
-  approvedToothMask=pendingToothMask;
-  approvedToothId=pendingToothId;
-  pendingToothMask=null;
- }final Retouch.ToothMask mask=selection!=0&&selection==approvedToothId?approvedToothMask:null;
- if(selection!=0&&mask==null){js("onRetouchError","Diş seçiminin süresi doldu. Alanı yeniden seç.");return;}
- final File base=result;js("onRetouchBusy",true);worker=new Thread(()->{File tmp=null;Bitmap original=null,edited=null;try{original=BitmapFactory.decodeFile(base.getAbsolutePath());if(original==null)throw new IOException("Fotoğraf okunamadı");Retouch.Output out=Retouch.apply(original,a,b,c,mask);edited=out.bitmap;if(Thread.currentThread().isInterrupted())throw new IOException("Rötuş iptal edildi");if(c>0&&!out.teeth){runOnUiThread(()->{worker=null;js("onFaceMissing","Dişler otomatik seçilemedi. Diş alanını elle seçip yeniden uygula.");});return;}double change=comparePixels(original,edited);String preview=previewFile(edited,"preview-after.jpg");if((a!=0||b!=0||c!=0)&&out.face&&out.teeth){tmp=File.createTempFile("retouched_",".png",getCacheDir());try(OutputStream os=new FileOutputStream(tmp)){if(!edited.compress(Bitmap.CompressFormat.PNG,100,os))throw new IOException("Rötuş yazılamadı");}}final File finished=tmp;tmp=null;final String message=change==0?(a+b+c==0?"Rötuşlar sıfırlandı.":"Görüntüde değişiklik oluşmadı."):c>0&&!out.teeth?"Görünür diş bulunamadı.":"Diş beyazlatma uygulandı.";runOnUiThread(()->{worker=null;if(isDestroyed()){if(finished!=null)finished.delete();return;}if(retouched!=null)retouched.delete();retouched=finished;js("onRetouched",preview,message);});}catch(Throwable e){runOnUiThread(()->{worker=null;js("onRetouchError","Rötuş uygulanamadı: "+reason(e));});}finally{if(original!=null)original.recycle();if(edited!=null)edited.recycle();if(tmp!=null)tmp.delete();}});worker.start();}
+ void applyRetouch(int teeth,int selection,boolean reset) {
+  if(result==null||video||worker!=null||adBusy) {
+   js("onRetouchError","Rötuş şu anda kullanılamıyor.");
+   return;
+  }
+  int intensity=Math.max(0,Math.min(100,teeth));
+  int automatic=reset?0:selection==0?intensity:autoTeeth;
+  LinkedHashMap<Integer,ToothEdit> edits=new LinkedHashMap<>();
+  if(!reset)edits.putAll(toothEdits);
+  if(selection!=0&&!reset) {
+   ToothEdit previous=edits.get(selection);
+   Retouch.ToothMask mask=previous!=null?previous.mask:selection==pendingToothId?pendingToothMask:null;
+   if(mask==null) {
+    js("onRetouchError","Diş seçiminin süresi doldu. Alanı yeniden seç.");
+    return;
+   }
+   edits.put(selection,new ToothEdit(mask,intensity));
+  }
+  final File base=result;
+  js("onRetouchBusy",true);
+  worker=new Thread(()->{
+   File tmp=null;
+   Bitmap original=null,edited=null;
+   try {
+    original=BitmapFactory.decodeFile(base.getAbsolutePath());
+    if(original==null)throw new IOException("Fotoğraf okunamadı");
+    Retouch.Output out=Retouch.apply(original,automatic);
+    edited=out.bitmap;
+    if(automatic>0&&!out.teeth&&selection==0) {
+     runOnUiThread(()->{
+      worker=null;
+      js("onFaceMissing","Görünür diş bulunamadı. Diş alanını elle seçip yeniden uygula.");
+     });
+     return;
+    }
+    for(ToothEdit edit:edits.values())Retouch.applySelection(original,edited,edit.intensity,edit.mask);
+    if(Thread.currentThread().isInterrupted())throw new IOException("Rötuş iptal edildi");
+    boolean changed=comparePixels(original,edited)>0;
+    if(changed) {
+     tmp=File.createTempFile("retouched_",".png",getCacheDir());
+     try(OutputStream os=new FileOutputStream(tmp)) {
+      if(!edited.compress(Bitmap.CompressFormat.PNG,100,os))throw new IOException("Rötuş yazılamadı");
+     }
+    }
+    String preview=previewFile(edited,"preview-after.jpg");
+    final File finished=tmp;
+    tmp=null;
+    String message=reset?"Rötuşlar sıfırlandı.":!changed?"Görüntüde değişiklik oluşmadı.":"Diş beyazlatma uygulandı.";
+    runOnUiThread(()->{
+     worker=null;
+     if(isDestroyed()||!base.equals(result)) {
+      if(finished!=null)finished.delete();
+      return;
+     }
+     if(retouched!=null)retouched.delete();
+     retouched=finished;
+     autoTeeth=automatic;
+     toothEdits.clear();
+     toothEdits.putAll(edits);
+     if(reset||selection==pendingToothId)pendingToothMask=null;
+     js("onRetouched",preview,message);
+    });
+   } catch(Throwable error) {
+    runOnUiThread(()->{
+     worker=null;
+     js("onRetouchError","Rötuş uygulanamadı: "+reason(error));
+    });
+   } finally {
+    if(original!=null)original.recycle();
+    if(edited!=null)edited.recycle();
+    if(tmp!=null)tmp.delete();
+   }
+  });
+  worker.start();
+ }
  void full(int effect,int amount,int strength,int light){if(result==null||worker!=null)return;final File shown=retouched!=null?retouched:result;final Uri original=selected;Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar);LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setBackgroundColor(0xff07080e);Button close=new Button(this);close.setText("✕");close.setContentDescription("Kapat");close.setTextColor(0xfff7d7a5);close.setTextSize(20);android.graphics.drawable.GradientDrawable closeBg=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff765135,0xff21160f});closeBg.setCornerRadius(80);closeBg.setStroke(2,0xffdbad72);close.setBackground(closeBg);close.setOnClickListener(v->d.dismiss());int dp=(int)(48*getResources().getDisplayMetrics().density);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp,dp);cp.gravity=android.view.Gravity.RIGHT;cp.setMargins(8,8,12,8);layout.addView(close,cp);if(video){VideoView vv=new VideoView(this);layout.addView(vv,new LinearLayout.LayoutParams(-1,0,1));MediaController ctl=new MediaController(this);ctl.setAnchorView(vv);vv.setMediaController(ctl);vv.setVideoPath(result.getAbsolutePath());d.setOnDismissListener(x->vv.stopPlayback());d.setContentView(layout);d.show();vv.start();}else{WebView w=new WebView(this);w.setBackgroundColor(0xff07080e);w.getSettings().setJavaScriptEnabled(true);w.getSettings().setBuiltInZoomControls(false);w.getSettings().setDisplayZoomControls(false);w.getSettings().setUseWideViewPort(true);w.getSettings().setLoadWithOverviewMode(true);w.getSettings().setAllowFileAccess(false);w.getSettings().setAllowContentAccess(false);w.setWebViewClient(new WebViewClient(){@Override public WebResourceResponse shouldInterceptRequest(WebView x,WebResourceRequest r){try{if("https://revelyra.local/full.png".equals(r.getUrl().toString()))return new WebResourceResponse("image/png",null,new FileInputStream(shown));if("https://revelyra.local/original".equals(r.getUrl().toString())&&original!=null){Bitmap src=decode(original,3072);try{ByteArrayOutputStream bytes=new ByteArrayOutputStream();if(!src.compress(Bitmap.CompressFormat.PNG,100,bytes))throw new IOException("Original preview failed");return new WebResourceResponse("image/png",null,new ByteArrayInputStream(bytes.toByteArray()));}finally{src.recycle();}}}catch(Exception ignored){}return null;}});layout.addView(w,new LinearLayout.LayoutParams(-1,0,1));int ef=Math.max(0,Math.min(6,effect));float fraction=Math.max(0,Math.min(100,amount))/100f;StringBuilder matrix=new StringBuilder();for(int j=0;j<20;j++){float val=Effects.MATRICES[0][j]+fraction*(Effects.MATRICES[ef][j]-Effects.MATRICES[0][j]);matrix.append(j%5==4?val/255f:val).append(' ');}String lightTable=Effects.lightTable(light);w.loadDataWithBaseURL("https://revelyra.local/","<meta name=viewport content='width=device-width,initial-scale=1'><style>body{margin:0;background:#07080e;color:white;font:14px system-ui}#c{position:fixed;inset:0;--p:50%;touch-action:none}img{position:absolute;width:100%;height:100%;object-fit:contain}#old{clip-path:inset(0 calc(100% - var(--p)) 0 0)}#line{position:absolute;left:var(--p);top:0;bottom:0;width:2px;background:#efc58c;pointer-events:none}#line:after{content:'‹ ›';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:#efc58c;color:#362417;width:40px;height:40px;display:grid;place-items:center}input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}span{position:absolute;top:12px;background:#0009;padding:8px;border-radius:8px;pointer-events:none}</style><svg width='0' height='0' style='position:absolute'><filter id='fx' color-interpolation-filters='sRGB'><feColorMatrix type='matrix' values='"+matrix+"'/><feComponentTransfer><feFuncR type='table' tableValues='"+lightTable+"'/><feFuncG type='table' tableValues='"+lightTable+"'/><feFuncB type='table' tableValues='"+lightTable+"'/></feComponentTransfer></filter></svg><div id='c'><div style='position:absolute;inset:0;filter:url(#fx)'><img src='original'><img style='opacity:"+Math.max(0,Math.min(100,strength))/100f+"' src='full.png'></div><img id='old' src='original'><div id='line'></div><span style='left:12px'>ÖNCE</span><span style='right:12px'>SONRA</span><input id='r' type='range' min='0' max='100' value='50' aria-label='Karşılaştırma çizgisi' oninput='c.style.setProperty(\"--p\",this.value+\"%\")'></div><script>const c=document.getElementById('c'),r=document.getElementById('r'),old=document.getElementById('old'),layer=c.firstElementChild;const mask=document.createElement('div');mask.style.cssText='position:absolute;inset:0;overflow:hidden;pointer-events:none';c.insertBefore(mask,old);mask.appendChild(old);old.style.clipPath='none';r.style.display='none';let z=1,tx=0,ty=0,p=50,points=new Map(),kind='',last=null,pinch=null,tap=0,moved=false;function paint(){let bx=(z-1)*c.clientWidth/2,by=(z-1)*c.clientHeight/2;tx=Math.max(-bx,Math.min(bx,tx));ty=Math.max(-by,Math.min(by,ty));let tr='translate('+tx+'px,'+ty+'px) scale('+z+')';layer.style.transform=tr;old.style.transform=tr;mask.style.clipPath='inset(0 '+(100-p)+'% 0 0)';c.style.setProperty('--p',p+'%');}function xy(e){let b=c.getBoundingClientRect();return {x:e.clientX-b.left,y:e.clientY-b.top}}function pair(){let [a,b]=Array.from(points.values());return {x:(a.x+b.x)/2-c.clientWidth/2,y:(a.y+b.y)/2-c.clientHeight/2,d:Math.hypot(a.x-b.x,a.y-b.y)}}c.addEventListener('pointerdown',e=>{e.preventDefault();let a=xy(e);points.set(e.pointerId,a);c.setPointerCapture(e.pointerId);if(points.size===1){last=a;moved=false;kind=Math.abs(a.x-p*c.clientWidth/100)<30?'line':z>1?'pan':'line';}else if(points.size===2){pinch={...pair(),z,tx,ty};kind='pinch';moved=true;}});c.addEventListener('pointermove',e=>{if(!points.has(e.pointerId))return;e.preventDefault();let a=xy(e);points.set(e.pointerId,a);if(points.size===2&&pinch){let b=pair(),next=Math.max(1,Math.min(6,pinch.z*b.d/Math.max(1,pinch.d))),k=next/pinch.z;tx=b.x-(pinch.x-pinch.tx)*k;ty=b.y-(pinch.y-pinch.ty)*k;z=next;}else if(points.size===1&&last){if(Math.hypot(a.x-last.x,a.y-last.y)>2)moved=true;if(kind==='pan'){tx+=a.x-last.x;ty+=a.y-last.y;}else if(kind==='line'&&moved)p=Math.max(0,Math.min(100,a.x/c.clientWidth*100));last=a;}paint();});function up(e){points.delete(e.pointerId);if(points.size===1){last=Array.from(points.values())[0];kind=z>1?'pan':'line';pinch=null;moved=true;}else if(!points.size){if(!moved&&e.type==='pointerup'){let now=Date.now();if(now-tap<300){z=z>1?1:2.5;tx=ty=0;paint();tap=0;}else tap=now;}kind='';last=null;pinch=null;}}c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up);paint();</script>","text/html","UTF-8",null);d.setOnDismissListener(x->w.destroy());d.setContentView(layout);d.show();}}
  @Override public void onBackPressed(){if(worker!=null||adBusy)return;js("goHome");}
  @Override protected void onDestroy(){if(subscription!=null)subscription.close();if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();clearResult();if(banner!=null){banner.destroy();banner=null;}inter=null;web.destroy();super.onDestroy();}

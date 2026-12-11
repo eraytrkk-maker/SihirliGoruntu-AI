@@ -387,8 +387,8 @@ function confirmManual(){
 }
 
 function retouchChanged(){if(retouchRunning)return;['blemish','skin','teeth'].forEach(k=>$(k+'Label').textContent=$(k).value+'%');retouchDirty=true;$('retouchStatus').textContent='Ayarlar değişti. Uygula ile önizle.'}
-function resetRetouch(){if(busy)return;approvedToothSelection=0;['blemish','skin','teeth'].forEach(k=>{$(k).value=0;$(k+'Label').textContent='0%'});retouchDirty=true;applyRetouch()}
-function applyRetouch(){if(busy||isVideo||!resultReady)return;if(!native()){toast('Rötuşlar Android uygulamasında çalışır.');return}busy=true;retouchRunning=true;showOperation('Diş beyazlatılıyor','Diş rengi ve dokusu düzenleniyor...');call('retouch',...['blemish','skin','teeth'].map(k=>Number($(k).value)),approvedToothSelection)}
+function resetRetouch(){if(busy)return;approvedToothSelection=0;['blemish','skin','teeth'].forEach(k=>{$(k).value=0;$(k+'Label').textContent='0%'});retouchDirty=true;applyRetouch(true)}
+function applyRetouch(reset=false){if(busy||isVideo||!resultReady)return;if(!native()){toast('Rötuşlar Android uygulamasında çalışır.');return}busy=true;retouchRunning=true;showOperation('Diş beyazlatılıyor','Diş rengi ve dokusu düzenleniyor...');call('retouch',Number($('teeth').value),approvedToothSelection,reset)}
 function onRetouchBusy(v){busy=v;retouchRunning=v}
 let retouchNoticeTimer;
 function showRetouchNotice(message){

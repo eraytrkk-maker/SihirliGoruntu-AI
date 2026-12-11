@@ -55,32 +55,67 @@ final class Retouch {
   }
  }
 
- static Path mouthPath(Bitmap src)throws Exception {
-  int w=src.getWidth(),h=src.getHeight();
-  List<PointF> poly=new ArrayList<>();
-  float k=Math.min(1f,1000f/Math.max(w,h));
-  Bitmap probe=Bitmap.createScaledBitmap(src,Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k)),true);
-  float sx=w/(float)probe.getWidth(),sy=h/(float)probe.getHeight();
+ private static List<Face> detectFaces(Bitmap bitmap, boolean contours)throws Exception {
   FaceDetector detector=FaceDetection.getClient(new FaceDetectorOptions.Builder()
     .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
-    .setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL).setMinFaceSize(.05f).build());
-  List<Face> faces;
+    .setContourMode(contours?FaceDetectorOptions.CONTOUR_MODE_ALL:FaceDetectorOptions.CONTOUR_MODE_NONE)
+    .setMinFaceSize(.04f).build());
   try {
-   faces=Tasks.await(detector.process(InputImage.fromBitmap(probe,0)),15,TimeUnit.SECONDS);
+   return Tasks.await(detector.process(InputImage.fromBitmap(bitmap,0)),15,TimeUnit.SECONDS);
   } finally {
    detector.close();
+  }
+ }
+
+ static Path mouthPath(Bitmap src,RectF search)throws Exception {
+  int w=src.getWidth(),h=src.getHeight();
+  float scale=Math.min(1f,1800f/Math.max(w,h));
+  Bitmap probe=Bitmap.createScaledBitmap(src,Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),true);
+  List<Face> faces;
+  float sx=w/(float)probe.getWidth(),sy=h/(float)probe.getHeight();
+  try {
+   faces=detectFaces(probe,false);
+  } finally {
    if(probe!=src)probe.recycle();
   }
-  if(faces.isEmpty())return null;
-  Face face=faces.get(0);
-  List<PointF> upper=points(face,FaceContour.UPPER_LIP_BOTTOM,sx,sy);
-  List<PointF> lower=points(face,FaceContour.LOWER_LIP_TOP,sx,sy);
-  if(upper.size()<3||lower.size()<3)return null;
-  upper.sort(Comparator.comparingDouble(point->point.x));
-  lower.sort(Comparator.comparingDouble(point->point.x));
-  poly.addAll(upper);
-  for(int i=lower.size()-1;i>=0;i--)poly.add(lower.get(i));
-  return path(poly,true);
+  Path mouths=new Path();
+  for(Face face:faces) {
+   if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");
+   Rect bounds=face.getBoundingBox();
+   float x=bounds.left*sx,y=bounds.top*sy,fw=bounds.width()*sx,fh=bounds.height()*sy;
+   if(search!=null&&!RectF.intersects(search,new RectF(x,y,x+fw,y+fh)))continue;
+   int left=Math.max(0,(int)Math.floor(x-fw*.18f));
+   int top=Math.max(0,(int)Math.floor(y-fh*.20f));
+   int right=Math.min(w,(int)Math.ceil(x+fw*1.18f));
+   int bottom=Math.min(h,(int)Math.ceil(y+fh*1.20f));
+   if(right-left<20||bottom-top<20)continue;
+   Bitmap crop=Bitmap.createBitmap(src,left,top,right-left,bottom-top);
+   Bitmap input=crop;
+   try {
+    float k=Math.min(1f,640f/Math.max(crop.getWidth(),crop.getHeight()));
+    input=Bitmap.createScaledBitmap(crop,Math.max(1,Math.round(crop.getWidth()*k)),
+      Math.max(1,Math.round(crop.getHeight()*k)),true);
+    List<Face> details=detectFaces(input,true);
+    if(details.isEmpty())continue;
+    float cx=crop.getWidth()/(float)input.getWidth(),cy=crop.getHeight()/(float)input.getHeight();
+    List<PointF> upper=points(details.get(0),FaceContour.UPPER_LIP_BOTTOM,cx,cy);
+    List<PointF> lower=points(details.get(0),FaceContour.LOWER_LIP_TOP,cx,cy);
+    if(upper.size()<3||lower.size()<3)continue;
+    upper.sort(Comparator.comparingDouble(point->point.x));
+    lower.sort(Comparator.comparingDouble(point->point.x));
+    List<PointF> polygon=new ArrayList<>(upper);
+    for(int i=lower.size()-1;i>=0;i--)polygon.add(lower.get(i));
+    Path opening=path(polygon,true);
+    opening.offset(left,top);
+    RectF openingBounds=new RectF();
+    opening.computeBounds(openingBounds,true);
+    if(search==null||RectF.intersects(search,openingBounds))mouths.addPath(opening);
+   } finally {
+    if(input!=crop)input.recycle();
+    if(crop!=src)crop.recycle();
+   }
+  }
+  return mouths.isEmpty()?null:mouths;
  }
 
  static ToothMask detectTeeth(Bitmap src,float x,float y,float width,float height)throws Exception {
@@ -91,7 +126,7 @@ final class Retouch {
   int rw=right-left,rh=bottom-top;
   if(rw<3||rh<2)return null;
 
-  Path mouth=mouthPath(src);
+  Path mouth=mouthPath(src,new RectF(left,top,right,bottom));
   RectF opening=new RectF();
   if(mouth!=null)mouth.computeBounds(opening,true);
   boolean useContour=RectF.intersects(opening,new RectF(left,top,right,bottom));
@@ -130,24 +165,27 @@ final class Retouch {
   }
  }
 
- static Output apply(Bitmap src,int blemish,int smooth,int whiten,ToothMask selection)throws Exception{
+ static void applySelection(Bitmap src,Bitmap out,int whiten,ToothMask selection)throws IOException {
+  if(whiten==0)return;
+  int[] original=new int[selection.width],edited=new int[selection.width];
+  for(int y=0;y<selection.height;y++) {
+   if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");
+   src.getPixels(original,0,original.length,selection.left,selection.top+y,original.length,1);
+   out.getPixels(edited,0,edited.length,selection.left,selection.top+y,edited.length,1);
+   for(int x=0;x<edited.length;x++) {
+    int weight=selection.weights[y*edited.length+x]&255;
+    if(weight!=0)edited[x]=HybridPixels.whiten(original[x],whiten,weight/255f);
+   }
+   out.setPixels(edited,0,edited.length,selection.left,selection.top+y,edited.length,1);
+  }
+ }
+
+ static Output apply(Bitmap src,int whiten)throws Exception{
   Bitmap out=src.copy(Bitmap.Config.ARGB_8888,true);
   if(whiten==0)return new Output(out,true,true);
   int w=src.getWidth(),h=src.getHeight();
   try {
-   if(selection!=null) {
-    int[] row=new int[selection.width];
-    for(int y=0;y<selection.height;y++) {
-     if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");
-     src.getPixels(row,0,row.length,selection.left,selection.top+y,row.length,1);
-     for(int x=0;x<row.length;x++) {
-      row[x]=HybridPixels.whiten(row[x],whiten,(selection.weights[y*row.length+x]&255)/255f);
-     }
-     out.setPixels(row,0,row.length,selection.left,selection.top+y,row.length,1);
-    }
-    return new Output(out,true,true);
-   }
-   Path mouth=mouthPath(src);
+   Path mouth=mouthPath(src,null);
    if(mouth==null)return new Output(out,false,false);
    Path path=mouth;RectF bb=new RectF();path.computeBounds(bb,true);int l=Math.max(0,(int)Math.floor(bb.left)),t=Math.max(0,(int)Math.floor(bb.top)),r=Math.min(w,(int)Math.ceil(bb.right)),b=Math.min(h,(int)Math.ceil(bb.bottom));int rw=r-l,rh=b-t;if(rw<3||rh<2)return new Output(out,true,false);Bitmap mask=Bitmap.createBitmap(rw,rh,Bitmap.Config.ARGB_8888);boolean changed=false;try{Canvas c=new Canvas(mask);c.translate(-l,-t);Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);paint.setColor(Color.WHITE);c.drawPath(path,paint);int[] mp=new int[rw],px=new int[rw];for(int y=t;y<b;y++){if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");mask.getPixels(mp,0,rw,0,y-t,rw,1);src.getPixels(px,0,rw,l,y,rw,1);for(int x=0;x<rw;x++){int v=HybridPixels.whiten(px[x],whiten,((mp[x]>>>24)&255)/255f);if(v!=px[x])changed=true;px[x]=v;}out.setPixels(px,0,rw,l,y,rw,1);}}finally{mask.recycle();}return new Output(out,true,changed);
   }catch(Exception|Error e){out.recycle();throw e;}
