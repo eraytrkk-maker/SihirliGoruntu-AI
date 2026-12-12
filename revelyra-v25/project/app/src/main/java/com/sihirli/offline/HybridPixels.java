@@ -28,70 +28,86 @@ final class HybridPixels {
    b+yellowCorrection*.886f+redCorrection*.299f+lift);
  }
 
- // Measure the first visible enamel band in each column of the mouth opening.
- // Two separate bands can occur when both rows of teeth are visible.
- private static boolean enamel(int pixel,int mask){
-  float red=ch(pixel,16)-ch(pixel,8),warmth=ch(pixel,8)-ch(pixel,0);
-  return (mask>>>24)>=192&&lum(pixel)>=108&&red<30&&red<2.4f*warmth+21
-    &&toothConfidence(pixel)>.62f;
- }
-
+ // Measure an upper tooth only where an enamel band ends against open-mouth shadow.
  static boolean restoreTeeth(int[] pixels,int[] mask,int[] output,int width,int height){
-  if(width<16||height<5)return false;
-  int[] tops=new int[width],edges=new int[width],limits=new int[width];
+  if(width<24||height<7)return false;
+  int[] edges=new int[width],depths=new int[width];
   for(int x=0;x<width;x++){
-   int y=0,run=0;
-   for(;y<height;y++){
-    int i=y*width+x;
-    if(enamel(pixels[i],mask[i]))run++;
-    else if(run>=2)break;
-    else run=0;
-   }
-   if(run<2||y==height||y-run>=height*.58f)continue;
-   // Room below the edge must belong to the opening, even for a long tooth.
-   if((mask[y*width+x]>>>24)<192)continue;
-   tops[x]=y-run;
-   edges[x]=y;
-   int limit=y+1;
-   while(limit<height&&(mask[limit*width+x]>>>24)>=192&&!enamel(pixels[limit*width+x],mask[limit*width+x]))limit++;
-   limits[x]=limit;
+   int opening=0;
+   while(opening<height&&!inside(mask[opening*width+x]))opening++;
+   int top=opening;
+   int searchEnd=Math.min(height-4,opening+Math.max(1,Math.round(height*.18f)));
+   while(top<=searchEnd&&!enamel(pixels[top*width+x],mask[top*width+x]))top++;
+   if(top>searchEnd)continue;
+   int edge=top+1;
+   while(edge<height&&enamel(pixels[edge*width+x],mask[edge*width+x]))edge++;
+   int depth=edge-top;
+   if(depth<4||edge+1>=height)continue;
+   int last=pixels[(edge-1)*width+x];
+   int shadow=edge*width+x;
+   if(!mouthShadow(pixels[shadow],mask[shadow],lum(last))
+      ||!mouthShadow(pixels[shadow+width],mask[shadow+width],lum(last)))continue;
+   edges[x]=edge;
+   depths[x]=depth;
   }
-  int radius=Math.max(4,Math.round(width*.23f));
+
+  float[] shifts=new float[width];
+  int reach=Math.max(4,Math.round(width*.16f));
+  for(int x=reach;x<width-reach;x++){
+   int depth=depths[x];
+   if(depth==0)continue;
+   float overshoot=edges[x]-nearbyEdge(edges,x,reach,depth);
+   if(overshoot>=1.25f&&overshoot<=Math.max(2,depth*.45f))
+    shifts[x]=Math.min(2.5f,Math.min(depth*.2f,overshoot*.55f));
+  }
+
   boolean changed=false;
-  for(int x=0;x<width;x++){
+  for(int x=1;x<width-1;x++){
+   if(shifts[x]==0||shifts[x-1]==0&&shifts[x+1]==0)continue;
+   float shift=(shifts[x-1]+2*shifts[x]+shifts[x+1])*.25f;
    int edge=edges[x];
-   if(edge==0)continue;
-   float target=alignedEdge(edges,x,radius);
-   int top=tops[x],limit=limits[x];
-   float limitUp=(edge-top)*.48f,limitDown=Math.max(0,(limit-edge-1)*.65f);
-   float shift=Math.max(-limitUp,Math.min(limitDown,(target-edge)*.88f));
-   if(Math.abs(shift)<.45f)continue;
-   for(int y=top+1;y<limit-1;y++){
-    int i=y*width+x;
-    float sourceY=y-shift*Math.min((y-top)/(float)(edge-top),(limit-1-y)/(float)Math.max(1,limit-1-edge));
-    int lo=(int)Math.floor(sourceY),hi=(int)Math.ceil(sourceY);
-    if(lo<top||hi>=limit)continue;
-    int a=lo*width+x,b=hi*width+x;
-    if((mask[a]>>>24)<192||(mask[b]>>>24)<192)continue;
-    int adjusted=mix(pixels[a],pixels[b],sourceY-lo);
-    output[i]=adjusted;
-    changed|=adjusted!=pixels[i];
+   // Compress the last few pixels of enamel. The tooth root, gaps and lower row stay in place.
+   int band=Math.min(5,Math.max(2,depths[x]/3));
+   for(int y=edge-band+1;y<edge;y++){
+    float source=y+shift*(y-(edge-band))/(band-1f);
+    int lo=(int)source,hi=(int)Math.ceil(source);
+    if(hi>edge+1)continue;
+    int a=lo*width+x,b=hi*width+x,i=y*width+x;
+    if(!inside(mask[a])||!inside(mask[b]))continue;
+    output[i]=mix(pixels[a],pixels[b],source-lo);
+    changed|=output[i]!=pixels[i];
    }
   }
   return changed;
  }
 
- // Use equally distant neighbors to retain the slope and curvature of a tilted smile.
- private static float alignedEdge(int[] edges,int x,int radius){
-  float total=0;
+ private static boolean inside(int mask){return (mask>>>24)>=224;}
+
+ private static boolean enamel(int pixel,int mask){
+  float red=ch(pixel,16)-ch(pixel,8),warmth=ch(pixel,8)-ch(pixel,0);
+  return inside(mask)&&lum(pixel)>=108&&red<28&&red<2.4f*warmth+19
+     &&toothConfidence(pixel)>.65f;
+ }
+
+ private static boolean mouthShadow(int pixel,int mask,float enamelLight){
+  int red=ch(pixel,16)-ch(pixel,8);
+  return inside(mask)&&lum(pixel)<Math.min(99,enamelLight-36)&&red<24;
+ }
+
+ private static float nearbyEdge(int[] edges,int x,int reach,int depth){
+  // Symmetric measurements retain the slope of a tilted smile. Require agreement across distances.
+  float sum=0,min=Float.MAX_VALUE,max=-Float.MAX_VALUE;
   int count=0;
-  for(int d=Math.max(2,radius/3);d<=radius&&x-d>=0&&x+d<edges.length;d++){
-   int a=edges[x-d],b=edges[x+d];
-   if(a==0||b==0)continue;
-   total+=(a+b)*.5f;
+  for(int d=Math.max(3,reach/2);d<=reach;d++){
+   int left=edges[x-d],right=edges[x+d];
+   if(left==0||right==0||Math.abs(left-right)>depth*.8f)continue;
+   float middle=(left+right)*.5f;
+   sum+=middle;
+   min=Math.min(min,middle);
+   max=Math.max(max,middle);
    count++;
   }
-  return count>=2?total/count:edges[x];
+  return count>=3&&max-min<=Math.max(1.5f,depth*.18f)?sum/count:edges[x];
  }
 
  // Walk upward from enamel. Only carry support across continuous tooth-like colors.

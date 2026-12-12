@@ -229,7 +229,13 @@ public class MainActivity extends Activity {
     if(restoration&&!reset){
      Retouch.Output out=Retouch.restore(original);
      repaired=out.bitmap;
-     if(!out.teeth)throw new IOException("Dişlerde düzeltilebilecek ayrıntı bulunamadı.");
+     if(!out.teeth){
+      runOnUiThread(()->{
+       worker=null;
+       js("onRetouchError","Güvenle düzeltilebilecek bir diş ucu algılanmadı. Fotoğraf aynı kaldı.");
+      });
+      return;
+     }
      original.recycle();
      original=null;
      restoredFile=writeRetouch(repaired);
