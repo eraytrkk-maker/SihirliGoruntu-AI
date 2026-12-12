@@ -172,7 +172,16 @@ header h1{display:table;background:linear-gradient(180deg,#ffe9bc,#c38560);backg
 #beforeClip {position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--pos,50%)) 0 0);pointer-events:none}
 
 </style>
-</head><body><main><header><svg class="brand-icon" viewBox="0 0 64 83" aria-hidden="true">
+<style>
+#progressCard{position:relative;isolation:isolate;overflow:hidden}
+#progressPhoto{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:-2;pointer-events:none;filter:blur(var(--photoBlur,4px));transform:scale(1.04);transition:filter .35s ease}
+#progressPhoto[hidden]{display:none!important}
+#progressCard.withPhoto::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,rgba(20,12,23,.36),rgba(20,12,23,.46) 38%,rgba(20,12,23,.76) 69%,rgba(20,12,23,.84))}
+#progressCard.withPhoto :is(h2,p,b){text-shadow:0 1px 5px #100913}
+#progressCard.withPhoto .progress-ring{border-radius:50%;background:#1a101c80;box-shadow:0 0 18px #10091633}
+#progressCard.withPhoto .spinner{border-color:#f3cd9250;border-top-color:#ffdfaa}
+@media(prefers-reduced-motion:reduce){#progressPhoto{transition:none}}
+</style></head><body><main><header><svg class="brand-icon" viewBox="0 0 64 83" aria-hidden="true">
 <defs><linearGradient id="iconBase" x1="0%" x2="0%" y1="0%" y2="100%"><stop stop-color="#774457"/><stop offset="1" stop-color="#2a1828"/></linearGradient><linearGradient id="iconCopper" x1="0%" x2="0%" y1="0%" y2="100%"><stop stop-color="#ffe9bc"/><stop offset="1" stop-color="#c38560"/></linearGradient></defs>
 <rect x="2" y="21" width="60" height="60" rx="16" fill="url(#iconBase)" stroke="#d4a088" stroke-width="2"/>
 <rect x="6" y="25" width="52" height="52" rx="12" fill="none" stroke="#efb89d" opacity=".28"/>
@@ -188,7 +197,7 @@ header h1{display:table;background:linear-gradient(180deg,#ffe9bc,#c38560);backg
 <input type="range" min="0" max="100" step="1" id="liveWhite" style="display:block;width:100%;height:32px;margin:0;accent-color:#efbd9e" oninput="adjustWhite(this.value)">
 </div><button type="button" id="resultZoomReset" hidden onclick="resetResultZoom()">Normal boyut</button><div class="panel" hidden="" id="videoPreview"><button class="primary" onclick="openFull()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 12 7-12 7z"/></svg>Videoyu izle</button></div><div id="resultDock"><div class="panel" id="editTools"><div class="row"><b class="grow">Geliştirme yoğunluğu</b><small id="strengthLabel">100%</small></div><input aria-label="Geliştirme yoğunluğu" class="range" id="strength" max="100" min="0" oninput="applyStrength()" type="range" value="100"/><div class="row" style="justify-content:space-between;margin-bottom:12px"><small>Orijinal</small><small>Maksimum HD</small></div><input id="light" type="hidden" value="0"/><small hidden="" id="lightLabel">0%</small><h3>Efektler</h3><div class="filters" id="filters"></div><div class="row"><small class="grow" data-tr="Yoğunluk">Yoğunluk</small><small id="amountLabel">100%</small></div><input class="range" id="amount" max="100" min="0" oninput="applyEffect()" type="range" value="100"/><div class="row"><span class="grow">Dosya biçimi</span><div aria-label="Dosya biçimi" class="format-switch" role="group"><button aria-pressed="true" id="fmtPNG" onclick="setFormat('PNG')">PNG</button><button aria-pressed="false" id="fmtJPG" onclick="setFormat('JPG')">JPEG</button></div><input id="format" type="hidden" value="PNG"/></div></div></div><button class="primary save-main" id="retouchMain" onclick="show('retouchModal')" ><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4 20 11-11 3 3L7 23zM18 2v6m-3-3h6m-10 0v4M9 7h4"/></svg><span data-tr="Diş Beyazlatma">Diş Beyazlatma</span></button><button class="primary save-main" onclick="openSave()" style="margin-top:4px" ><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></svg><span data-tr="↓ Galeriye Kaydet">Galeriye Kaydet</span></button><button hidden="" id="openSaved" onclick="call('open')" style="width:100%;margin-top:10px">Kaydedilen dosyayı aç</button></section><nav id="nav"><button onclick="goHome()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m3 11 9-8 9 8M6 10v10h12V10m-8 10v-6h4v6"/></svg>Ana Sayfa</button><button onclick="showHistory()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Geçmiş</button><button onclick="premium()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m3 7 4 4 5-6 5 6 4-4-2 11H5zm3 14h12"/></svg>Premium</button><button onclick="settings()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/><circle cx="12" cy="12" r="7"/></svg>Ayarlar</button></nav>
 <div class="overlay" hidden="" id="intro"><div class="inner"><button aria-label="Atla" class="sheet-close intro-close" onclick="closeIntro()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button><img class="brand" src="logo.webp"/><h2>REVELYRA</h2><p style="text-align:center">Anılarına yeniden hayat ver.</p><div class="compare" dir="ltr" id="introCompare" style="--pos:100%;--aspect:0.6126"><img src="intro_new.webp"/><img class="old" src="intro_old.webp"/><div class="line"></div><span class="tag left">ÖNCE</span><span class="tag right">SONRA</span></div></div></div>
-<div class="overlay" hidden="" id="progress"><div class="inner" style="text-align:center"><svg class="brand-icon" viewBox="0 0 64 83" aria-hidden="true">
+<div class="overlay" hidden="" id="progress"><div class="inner" id="progressCard" style="text-align:center"><img id="progressPhoto" alt="" aria-hidden="true" hidden><svg class="brand-icon" viewBox="0 0 64 83" aria-hidden="true">
 <defs><linearGradient id="progressBase" x1="0%" x2="0%" y1="0%" y2="100%"><stop stop-color="#774457"/><stop offset="1" stop-color="#2a1828"/></linearGradient><linearGradient id="progressCopper" x1="0%" x2="0%" y1="0%" y2="100%"><stop stop-color="#ffe9bc"/><stop offset="1" stop-color="#c38560"/></linearGradient></defs>
 <rect x="2" y="21" width="60" height="60" rx="16" fill="url(#progressBase)" stroke="#d4a088" stroke-width="2"/>
 <rect x="6" y="25" width="52" height="52" rx="12" fill="none" stroke="#efb89d" opacity=".28"/>
@@ -220,7 +229,16 @@ function renderBilling(){
 }
 function onBillingOffer(price,status){subscriptionPrice=price;subscriptionStatus=status;renderBilling()}
 function onBillingMessage(message){$('billingStatus').textContent=message;toast(message)}
-function onAppVersion(version){const field=$('appVersion');field.textContent='Revelyra · V'+version.replace(/ GOLD$/,'');field.hidden=false}function updateMembership(){ $('membershipName').textContent=premiumActive?'Pro':'Standart';$('membershipHint').textContent=premiumActive?'Reklamsız kullanım':'Reklamlı kullanım';$('membershipLabel').classList.toggle('pro-member',premiumActive)}function showOperation(title,detail,enhancing=false){
+function onAppVersion(version){const field=$('appVersion');field.textContent='Revelyra · V'+version.replace(/ GOLD$/,'');field.hidden=false}function updateMembership(){ $('membershipName').textContent=premiumActive?'Pro':'Standart';$('membershipHint').textContent=premiumActive?'Reklamsız kullanım':'Reklamlı kullanım';$('membershipLabel').classList.toggle('pro-member',premiumActive)}function setProgressPhoto(src){
+ const photo=$('progressPhoto');
+ photo.hidden=!src;
+ $('progressCard').classList.toggle('withPhoto',!!src);
+ if(src)photo.src=src;
+ else photo.removeAttribute('src');
+}
+$('progressPhoto').onerror=()=>setProgressPhoto('');
+function showOperation(title,detail,enhancing=false){
+ setProgressPhoto(enhancing&&!isVideo?$('pickedImg').getAttribute('src'):'');
  $('progressTitle').dataset.tr=title;
  $('progressTitle').textContent=translate(title);
  $('progressDetails').hidden=!enhancing;
@@ -235,6 +253,7 @@ function onEngineProgress(message,seconds){
  const match=message.match(/%(\d+)|(\d+)%/);
  const stage=message.includes('yüz')||message.includes('Yüz')||message.includes('Göz ve ağız dokusu')?'Yüz detayları korunuyor':'Fotoğraf netleştiriliyor';
  onProgress(translate(stage)+' · '+seconds+' '+translate('sn')+(match?' · %'+(match[1]||match[2]):''));
+ if(!isVideo)$('progressText').textContent=translate(stage)+' · '+seconds+' '+translate('sn');
 }
 function onProgress(s){s=translate(s);$('progressText').textContent=s;if(busy&&$('progress').hidden)toast(s)}function onError(s){busy=false;hide('progress');toast(s);if(selected){$('modeInfo').textContent=s;page('picked')}}function adjustWhite(value){
  const n=Math.max(0,Math.min(100,Math.round(Number(value))));
@@ -372,12 +391,17 @@ let resetResultZoom;
 </script><script>
 (function(){
 let timer=null,shown=0,target=0,active=false;
-const draw=()=>{ $('progressNumber').textContent='%'+shown;$('progressBar').style.width=shown+'%'; };
+const draw=()=>{
+ if(!$('progressPhoto').hidden)$('progressPhoto').style.setProperty('--photoBlur',(4*(100-shown)/100)+'px');
+ $('progressNumber').textContent='%'+shown;$('progressBar').style.width=shown+'%'; };
 const stop=()=>{clearInterval(timer);timer=null;active=false;};
 const oldDevelop=develop,oldProgress=onProgress,oldResult=onResult,oldError=onError;
 develop=function(){if(busy||!selected||analysisPending)return;oldDevelop();if(!busy||$('progress').hidden)return;stop();active=true;shown=0;target=0;draw();timer=setInterval(()=>{if(!active||!busy||$('progress').hidden){stop();return}target=Math.max(target,Math.min(95,shown+1));shown=Math.min(99,shown+Math.max(1,Math.ceil((target-shown)/5)));draw()},650);};
 onProgress=function(msg){oldProgress(msg);if(active){target=Math.max(target,lastPercent);draw();}};
-onResult=function(...args){if(!active){oldResult(...args);return}stop();shown=100;draw();setTimeout(()=>oldResult(...args),450);};
-onError=function(...args){stop();oldError(...args);};
+onResult=function(...args){if(!active){oldResult(...args);return}stop();shown=100;draw();
+ if(!args[3]&&args[1]&&!$('progressPhoto').hidden)setProgressPhoto(args[1]);
+ $('cancel').disabled=true;
+ setTimeout(()=>{oldResult(...args);setProgressPhoto('')},450);};
+onError=function(...args){stop();setProgressPhoto('');oldError(...args);};
 })();
 </script></body></html>
