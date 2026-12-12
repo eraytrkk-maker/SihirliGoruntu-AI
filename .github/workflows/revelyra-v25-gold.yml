@@ -1,4 +1,5 @@
 name: REVELYRA V25 GOLD
+run-name: 'Revelyra GOLD APK #${{ github.run_number }}'
 on:
   workflow_dispatch:
   push:
