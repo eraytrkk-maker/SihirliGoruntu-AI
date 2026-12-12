@@ -27,4 +27,16 @@ final class HybridPixels {
    g-yellowCorrection*.114f+redCorrection*.299f+lift,
    b+yellowCorrection*.886f+redCorrection*.299f+lift);
  }
+
+ // Neutralize residual warmth without flattening the shadow under the upper lip.
+ static int upperEdge(int original,int edited,float support){
+  if(support<=0)return edited;
+  float r=ch(original,16),g=ch(original,8),b=ch(original,0);
+  float warm=clamp((g-b-3)/9)*clamp((r-g+4)/12);
+  float enamel=clamp((lum(original)-82)/36)*clamp((42-(r-g))/12)
+     *clamp((2.5f*(g-b)+8-(r-g))/12);
+  float amount=.88f*warm*enamel*clamp(support);
+  float gray=lum(edited);
+  return mix(edited,rgb(gray,gray,gray),amount);
+ }
 }

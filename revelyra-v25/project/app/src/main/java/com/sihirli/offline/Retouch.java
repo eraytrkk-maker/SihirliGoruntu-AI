@@ -32,7 +32,7 @@ final class Retouch {
   }
  }
 
- static Path mouthPath(Bitmap src)throws Exception {
+ static List<Path> mouthPaths(Bitmap src)throws Exception {
   int w=src.getWidth(),h=src.getHeight();
   float scale=Math.min(1f,1800f/Math.max(w,h));
   Bitmap probe=Bitmap.createScaledBitmap(src,Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),true);
@@ -43,7 +43,7 @@ final class Retouch {
   } finally {
    if(probe!=src)probe.recycle();
   }
-  Path mouths=new Path();
+  List<Path> mouths=new ArrayList<>();
   for(Face face:faces) {
    if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");
    Rect bounds=face.getBoundingBox();
@@ -75,13 +75,13 @@ final class Retouch {
     opening.offset(left,top);
     RectF openingBounds=new RectF();
     opening.computeBounds(openingBounds,true);
-    if(openingBounds.width()>=3&&openingBounds.height()>=2)mouths.addPath(opening);
+    if(openingBounds.width()>=3&&openingBounds.height()>=2)mouths.add(opening);
    } finally {
     if(input!=crop)input.recycle();
     if(crop!=src)crop.recycle();
    }
   }
-  return mouths.isEmpty()?null:mouths;
+  return mouths;
  }
 
  static Output apply(Bitmap src,int whiten)throws Exception{
@@ -89,9 +89,55 @@ final class Retouch {
   if(whiten==0)return new Output(out,true,true);
   int w=src.getWidth(),h=src.getHeight();
   try {
-   Path mouth=mouthPath(src);
-   if(mouth==null)return new Output(out,false,false);
-   Path path=mouth;RectF bb=new RectF();path.computeBounds(bb,true);int l=Math.max(0,(int)Math.floor(bb.left)),t=Math.max(0,(int)Math.floor(bb.top)),r=Math.min(w,(int)Math.ceil(bb.right)),b=Math.min(h,(int)Math.ceil(bb.bottom));int rw=r-l,rh=b-t;if(rw<3||rh<2)return new Output(out,true,false);Bitmap mask=Bitmap.createBitmap(rw,rh,Bitmap.Config.ARGB_8888);boolean changed=false;try{Canvas c=new Canvas(mask);c.translate(-l,-t);Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);paint.setColor(Color.WHITE);c.drawPath(path,paint);int[] mp=new int[rw],px=new int[rw];for(int y=t;y<b;y++){if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");mask.getPixels(mp,0,rw,0,y-t,rw,1);src.getPixels(px,0,rw,l,y,rw,1);for(int x=0;x<rw;x++){int v=HybridPixels.whiten(px[x],whiten,((mp[x]>>>24)&255)/255f);if(v!=px[x])changed=true;px[x]=v;}out.setPixels(px,0,rw,l,y,rw,1);}}finally{mask.recycle();}return new Output(out,true,changed);
+   List<Path> mouths=mouthPaths(src);
+   boolean changed=false;
+   for(Path path:mouths){
+    RectF bb=new RectF();
+    path.computeBounds(bb,true);
+    int l=Math.max(0,(int)Math.floor(bb.left)),r=Math.min(w,(int)Math.ceil(bb.right));
+    int bottom=Math.min(h,(int)Math.ceil(bb.bottom));
+    int rw=r-l;
+    if(rw<3)continue;
+    int reach=Math.max(2,Math.round(rw*.055f));
+    int margin=Math.max(1,Math.round(rw*.018f));
+    int top=Math.max(0,(int)Math.floor(bb.top)-margin);
+    int rh=bottom-top;
+    if(rh<2)continue;
+    Bitmap mask=Bitmap.createBitmap(rw,rh,Bitmap.Config.ARGB_8888);
+    try{
+     Canvas canvas=new Canvas(mask);
+     canvas.translate(-l,-top);
+     Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+     paint.setColor(Color.WHITE);
+     canvas.drawPath(path,paint);
+     int[] mp=new int[rw],px=new int[rw],distance=new int[rw],outside=new int[rw];
+     Arrays.fill(distance,reach+1);
+     // Scan upward from bright enamel. Stop at dark gaps and red tissue.
+     for(int y=bottom-1;y>=top;y--){
+      if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");
+      mask.getPixels(mp,0,rw,0,y-top,rw,1);
+      src.getPixels(px,0,rw,l,y,rw,1);
+      for(int x=0;x<rw;x++){
+       int c=px[x];
+       float coverage=(mp[x]>>>24)/255f;
+       int v=HybridPixels.whiten(c,whiten,coverage);
+       outside[x]=coverage>.5f?0:outside[x]+1;
+       int red=ch(c,16)-ch(c,8);
+       if(lum(c)<82||red>=42||ch(c,8)+10<ch(c,0))distance[x]=reach+1;
+       float support=clamp((reach+1-distance[x])/(reach*.45f),0,1)
+          *clamp((margin+1-outside[x])/(float)(margin+1),0,1);
+       v=HybridPixels.upperEdge(c,v,support*whiten/100f);
+       if(coverage>.8f&&lum(c)>145&&red<19&&HybridPixels.toothConfidence(c)>.75f)
+        distance[x]=1;
+       else distance[x]++;
+       if(v!=c)changed=true;
+       px[x]=v;
+      }
+      out.setPixels(px,0,rw,l,y,rw,1);
+     }
+    }finally{mask.recycle();}
+   }
+   return new Output(out,!mouths.isEmpty(),changed);
   }catch(Exception|Error e){out.recycle();throw e;}
  }
 }
