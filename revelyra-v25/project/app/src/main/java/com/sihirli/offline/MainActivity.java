@@ -232,7 +232,7 @@ public class MainActivity extends Activity {
      if(!out.teeth){
       runOnUiThread(()->{
        worker=null;
-       js("onRetouchError","Güvenle düzeltilebilecek bir diş ucu algılanmadı. Fotoğraf aynı kaldı.");
+       js("onRetouchError","Restorasyon için belirgin üst diş bulunamadı. Fotoğraf aynı kaldı.");
       });
       return;
      }

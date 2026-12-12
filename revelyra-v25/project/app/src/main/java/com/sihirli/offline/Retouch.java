@@ -124,7 +124,7 @@ final class Retouch {
       src.getPixels(pixels,0,rw,l,top,rw,rh);
       mask.getPixels(coverage,0,rw,0,0,rw,rh);
       int[] repaired=pixels.clone();
-      if(HybridPixels.restoreTeeth(pixels,coverage,repaired,rw,rh)){
+      if(PearlSmile.apply(pixels,coverage,repaired,rw,rh)){
        out.setPixels(repaired,0,rw,l,top,rw,rh);
        changed=true;
       }

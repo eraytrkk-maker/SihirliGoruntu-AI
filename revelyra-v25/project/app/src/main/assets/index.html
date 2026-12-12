@@ -277,7 +277,7 @@ function openDental(restoration){
  $('whiteControls').hidden=restoration;
  $('restoreControls').hidden=!restoration;
  $('resetRestoration').disabled=!restoredPhoto;
- $('retouchStatus').textContent=restoration?translate('Belirgin çıkıntıları diş ucunda hafifçe düzeltir.'):'Görünen dişler tüm yüzlerde otomatik aranır.';
+ $('retouchStatus').textContent=restoration?translate('Üst dişlerin şeklini yumuşatır ve inci görünümü verir.'):'Görünen dişler tüm yüzlerde otomatik aranır.';
  show('retouchModal');
 }
 function applyRestoration(reset){
@@ -285,7 +285,7 @@ function applyRestoration(reset){
  if(!native()){toast('Rötuşlar Android uygulamasında çalışır.');return}
  busy=true;
  retouchRunning=true;
- showOperation(reset?'Diş restorasyonu sıfırlanıyor':'Dişler hizalanıyor','');
+ showOperation(reset?'Diş restorasyonu sıfırlanıyor':'Dişler düzenleniyor','');
  call('restoreTeeth',reset);
 }
 function setRetouch(k,v){if(busy)return;$(k).value=v;retouchChanged()}
@@ -325,7 +325,7 @@ let gesture=null;const cmp=$('compare');function pos(e){const r=cmp.getBoundingC
 function openFull(){if(!busy)call('fullscreen',isVideo?0:effect,Number($('amount').value),Number($('strength').value),0)}
 
 const translations = {"Her an değerlidir.": ["Every moment matters.", "Jeder Moment zählt."], "⚙ Ayarlar": ["⚙ Settings", "⚙ Einstellungen"], "YAPAY ZEKÂ İLE FOTOĞRAF GELİŞTİRME": ["AI PHOTO ENHANCEMENT", "KI-FOTOVERBESSERUNG"], "Reklam izleyerek ": ["Watch an ad for ", "Mit Werbung "], "ücretsiz": ["free", "kostenlose"], " düzenleme": [" editing", " Bearbeitung"], "Önce": ["Before", "Vorher"], "Sonra": ["After", "Nachher"], "Temsili kalite karşılaştırması": ["Illustrative quality comparison", "Beispielhafter Qualitätsvergleich"], "▶ Ücretsiz Netleştir": ["▶ Enhance for free", "▶ Kostenlos verbessern"], "Her an yeniden hayat bulsun. Reklam izleyerek fotoğraflarını ücretsiz geliştir.": ["Bring every memory back to life. Watch an ad to enhance your photos for free.", "Erwecke Erinnerungen zum Leben. Verbessere deine Fotos kostenlos mit Werbung."], "Sınırsız fotoğraf geliştirme": ["Unlimited photo enhancement", "Unbegrenzte Fotoverbesserung"], "Yüz detaylarını iyileştirme": ["Facial detail enhancement", "Gesichtsdetails verbessern"], "Abonelik gerektirmez": ["No subscription required", "Kein Abo erforderlich"], "Her geliştirme için ödüllü reklam.": ["One rewarded ad per enhancement.", "Eine Werbeanzeige pro Verbesserung."], "Premium abonelik": ["Premium subscription", "Premium-Abonnement"], " ile HD düzenleme": [" for HD editing", " für HD-Bearbeitung"], "Temsili restorasyon örneği": ["Illustrative restoration example", "Beispielhafte Restaurierung"], "♛ Abone Ol": ["♛ Subscribe", "♛ Abonnieren"], "Anılarına yepyeni bir netlik kazandır. Premium ile ayrıcalıklı bir deneyim yaşa.": ["Give your memories new clarity. Enjoy an enhanced Premium experience.", "Gib deinen Erinnerungen neue Klarheit. Genieße die Premium-Vorteile."], "Reklamsız fotoğraf geliştirme": ["Ad-free photo enhancement", "Werbefreie Fotoverbesserung"], "Filigransız kaydetme": ["Save without watermarks", "Ohne Wasserzeichen speichern"], "HTML önizleme · Reklam ve API işlemleri kapalı.": ["HTML preview · Ads and API disabled.", "HTML-Vorschau · Werbung und API deaktiviert."], "Çizgileri kaydırarak örnekleri karşılaştır.": ["Slide to compare the examples.", "Schiebe die Regler zum Vergleichen."], "Ayarlar": ["Settings", "Einstellungen"], "Uygulama dili": ["App language", "App-Sprache"], "Kapat": ["Close", "Schließen"], "Geçmiş düzenlemeler": ["Editing history", "Bearbeitungsverlauf"], "Henüz düzenleme yok": ["No edits yet", "Noch keine Bearbeitungen"], "Düzenlediğin fotoğraflar burada görünecek.": ["Your edited photos will appear here.", "Deine bearbeiteten Fotos erscheinen hier."], "HTML önizlemesinde cihaz geçmişine erişilemez.": ["Device history is unavailable in this HTML preview.", "In dieser HTML-Vorschau ist der Geräteverlauf nicht verfügbar."]};
-translations["Belirgin çıkıntıları diş ucunda hafifçe düzeltir."]=["Gently corrects noticeable protrusions at the tips of visible teeth.","Korrigiert auffällige Unebenheiten an sichtbaren Zahnkanten behutsam."];
+translations["Üst dişlerin şeklini yumuşatır ve inci görünümü verir."]=["Softens the shape of the upper teeth and gives them a pearl finish.","Glättet die Form der oberen Zähne und verleiht ihnen einen Perlmuttglanz."];
 translations["Geçmişi aç"]=["Open history","Verlauf öffnen"];function translate(key,l=document.documentElement.lang){
  if(l==='tr')return ({'↓ Galeriye Kaydet':'Galeriye Kaydet','Fotoğraf Seç':'FOTOĞRAF SEÇ','Kamera':'FOTOĞRAF ÇEK'})[key]||key;
  const row=window.revelyraLanguages[l];
