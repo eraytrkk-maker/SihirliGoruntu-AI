@@ -217,6 +217,7 @@ public class MainActivity extends Activity {
   int intensity=Math.max(0,Math.min(100,teeth));
   boolean whiten=restoration?retouched!=null:!reset&&intensity>0;
   final File base=result,plain=restoration||restored==null?base:restored;
+  final Uri photo=selected;
   js("onRetouchBusy",true);
   worker=new Thread(()->{
    File restoredFile=null,whiteFile=null;
@@ -227,8 +228,19 @@ public class MainActivity extends Activity {
      if(original==null)throw new IOException("Fotoğraf okunamadı");
     }
     if(restoration&&!reset){
-     Retouch.Output out=Retouch.restore(original);
+     Retouch.Output out=Retouch.restore(original,original);
      repaired=out.bitmap;
+     if(!out.teeth&&photo!=null){
+      repaired.recycle();
+      repaired=null;
+      Bitmap reference=decode(photo,1600);
+      try {
+       out=Retouch.restore(original,reference);
+       repaired=out.bitmap;
+      } finally {
+       reference.recycle();
+      }
+     }
      if(!out.teeth){
       runOnUiThread(()->{
        worker=null;
@@ -244,7 +256,7 @@ public class MainActivity extends Activity {
      Retouch.Output out=Retouch.apply(repaired!=null?repaired:original,100);
      whitened=out.bitmap;
      if(out.teeth)whiteFile=writeRetouch(whitened);
-     else throw new IOException(restoration?"Diş beyazlatma korunamadığı için değişiklik uygulanmadı.":"Görünür diş bulunamadı. Dişlerin net göründüğü bir fotoğraf dene.");
+     else if(!restoration)throw new IOException("Görünür diş bulunamadı. Dişlerin net göründüğü bir fotoğraf dene.");
     }
     if(Thread.currentThread().isInterrupted())throw new IOException("Rötuş iptal edildi");
     String preview=whiteFile==null?"":previewFile(whitened,"preview-white.png");

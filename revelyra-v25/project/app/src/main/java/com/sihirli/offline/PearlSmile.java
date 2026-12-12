@@ -11,7 +11,7 @@ final class PearlSmile {
  }
 
  static boolean apply(int[] pixels,int[] mask,int[] output,int width,int height){
-  if(width<16||height<6)return false;
+  if(width<12||height<4)return false;
   Crown[] crowns=new Crown[width];
   int visible=0,totalDepth=0;
   float light=0;
@@ -23,9 +23,9 @@ final class PearlSmile {
    totalDepth+=crown.depth();
    light+=crown.light;
   }
-  if(visible<Math.max(5,width/6))return false;
+  if(visible<Math.max(4,width/9))return false;
   float mean=light/visible;
-  float pearl=Math.min(236,Math.max(208,mean+(238-mean)*.64f));
+  float pearl=Math.min(240,Math.max(214,mean+(243-mean)*.7f));
   float depthScale=Math.max(4,.34f*totalDepth/visible);
   List<Integer> seams=findSeams(crowns);
   boolean changed=false;
@@ -39,7 +39,7 @@ final class PearlSmile {
    float curve=side*side;
    float seamShade=side>.88f&&(left>0||right<width-1)?(side-.88f)*35:0;
    float edge=balancedEdge(crowns,x,crown);
-   float sizeConfidence=clamp((crown.depth()-3)/depthScale);
+   float sizeConfidence=clamp((crown.depth()-.6f)/depthScale);
    int last=Math.min(crown.floor-1,Math.max(crown.edge,(int)Math.ceil(edge+1)));
    for(int y=crown.top;y<last;y++){
     int i=y*width+x;
@@ -47,7 +47,7 @@ final class PearlSmile {
     if(coverage<=0)continue;
     int source=pixels[i];
     if(y>=crown.edge&&!shadow(source,crown.light))continue;
-    float topFeather=clamp((y-crown.top+.35f)/Math.max(2.7f,crown.depth()*.22f));
+    float topFeather=clamp((y-crown.top+.75f)/Math.max(1.8f,crown.depth()*.22f));
     float tipFeather=.44f+.56f*clamp((edge-y+.3f)/Math.max(2.2f,crown.depth()*.14f));
     float feather=topFeather*tipFeather*rowSupport(crowns,x,y)*sizeConfidence;
     float enamel=clamp(edge-y+.35f);
@@ -66,7 +66,7 @@ final class PearlSmile {
     }else if(y>=crown.edge){
      glaze=mix(source,glaze,enamel);
     }
-    output[i]=mix(source,glaze,coverage*feather*.83f);
+    output[i]=mix(source,glaze,coverage*feather*.91f);
     changed|=output[i]!=source;
    }
   }
@@ -87,8 +87,9 @@ final class PearlSmile {
   while(opening<end&&(mask[opening*width+x]>>>24)<180)opening++;
   while(end>opening&&(mask[(end-1)*width+x]>>>24)<180)end--;
   int depth=end-opening;
-  if(depth<4)return null;
-  int limit=opening+Math.max(2,Math.round(depth*.53f));
+  if(depth<3)return null;
+  int runLength=depth<10?2:3;
+  int limit=opening+Math.max(2,Math.round(depth*.58f));
   int top=opening,edge=opening;
   float light=0;
   for(int y=opening;y<end;y++){
@@ -97,7 +98,7 @@ final class PearlSmile {
     if(edge==top&&y>limit)break;
     edge=y+1;
     light+=lum(pixels[i]);
-   }else if(edge-top>=3){
+   }else if(edge-top>=runLength){
     break;
    }else{
     top=y+1;
@@ -105,7 +106,7 @@ final class PearlSmile {
     light=0;
    }
   }
-  if(edge-top<Math.max(3,Math.round(depth*.19f))||top>limit)return null;
+  if(edge-top<Math.max(runLength,Math.round(depth*.17f))||top>limit)return null;
   light/=edge-top;
   int floor=edge;
   while(floor<end&&(mask[floor*width+x]>>>24)>=205&&shadow(pixels[floor*width+x],light))floor++;
@@ -114,7 +115,7 @@ final class PearlSmile {
 
  private static boolean enamel(int c,int mask){
   float red=ch(c,16)-ch(c,8),warm=ch(c,8)-ch(c,0);
-  return (mask>>>24)>=158&&lum(c)>=111&&red<=33&&red<2.4f*warm+22&&toothConfidence(c)>.61f;
+  return (mask>>>24)>=158&&lum(c)>=102&&red<=30&&red<2.4f*warm+20&&toothConfidence(c)>.53f;
  }
 
  private static boolean shadow(int c,float light){

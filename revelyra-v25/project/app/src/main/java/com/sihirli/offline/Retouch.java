@@ -85,19 +85,24 @@ final class Retouch {
  }
 
  static Output apply(Bitmap src,int whiten)throws Exception{
-  return edit(src,whiten,false);
+  return edit(src,whiten,false,src);
  }
 
- static Output restore(Bitmap src)throws Exception{
-  return edit(src,0,true);
+ static Output restore(Bitmap src,Bitmap landmarks)throws Exception{
+  return edit(src,0,true,landmarks);
  }
 
- private static Output edit(Bitmap src,int whiten,boolean restore)throws Exception{
+ private static Output edit(Bitmap src,int whiten,boolean restore,Bitmap landmarks)throws Exception{
   Bitmap out=src.copy(Bitmap.Config.ARGB_8888,true);
   if(!restore&&whiten==0)return new Output(out,true,true);
   int w=src.getWidth(),h=src.getHeight();
   try {
-   List<Path> mouths=mouthPaths(src);
+   List<Path> mouths=mouthPaths(landmarks);
+   if(landmarks!=src){
+    Matrix scale=new Matrix();
+    scale.setScale(w/(float)landmarks.getWidth(),h/(float)landmarks.getHeight());
+    for(Path mouth:mouths)mouth.transform(scale);
+   }
    boolean changed=false;
    for(Path path:mouths){
     RectF bb=new RectF();
