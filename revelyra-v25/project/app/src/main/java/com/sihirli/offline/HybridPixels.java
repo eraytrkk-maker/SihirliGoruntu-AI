@@ -28,15 +28,32 @@ final class HybridPixels {
    b+yellowCorrection*.886f+redCorrection*.299f+lift);
  }
 
- // Neutralize residual warmth without flattening the shadow under the upper lip.
- static int upperEdge(int original,int edited,float support){
-  if(support<=0)return edited;
-  float r=ch(original,16),g=ch(original,8),b=ch(original,0);
-  float warm=clamp((g-b-3)/9)*clamp((r-g+4)/12);
-  float enamel=clamp((lum(original)-82)/36)*clamp((42-(r-g))/12)
-     *clamp((2.5f*(g-b)+8-(r-g))/12);
-  float amount=.88f*warm*enamel*clamp(support);
-  float gray=lum(edited);
-  return mix(edited,rgb(gray,gray,gray),amount);
+ // Walk upward from enamel. Only carry support across continuous tooth-like colors.
+ static void whitenRow(int[] pixels,int[] mask,int[] below,int[] next,int[] outside,
+                       int reach,int margin,int percent){
+  for(int x=0;x<pixels.length;x++){
+   int c=pixels[x];
+   float coverage=(mask[x]>>>24)/255f;
+   int v=whiten(c,percent,coverage);
+   float y=lum(c),red=ch(c,16)-ch(c,8),yellow=ch(c,8)-ch(c,0);
+   outside[x]=coverage>.5f?0:outside[x]+1;
+   int depth=below[x];
+   if(x>0)depth=Math.min(depth,below[x-1]+2);
+   if(x+1<pixels.length)depth=Math.min(depth,below[x+1]+2);
+   boolean tissue=y<78||red>=42||yellow< -9||red>2.4f*yellow+17;
+   if(tissue)depth=reach+1;
+   if(depth<=reach&&outside[x]<=margin){
+    float support=clamp((reach+1-depth)/(.32f*reach))
+       *clamp((margin+1-outside[x])/(.35f*margin));
+    float enamel=clamp((y-78)/32)*clamp((42-red)/8)
+       *clamp((yellow+1)/9)*clamp((yellow*2.4f+17-red)/12);
+    // Match nearby enamel's brightness lift, retaining the local luminance gradient.
+    float target=Math.max(lum(v),y+Math.min(42,Math.max(0,239-y)*.55f));
+    v=mix(v,rgb(target+1,target,target-1),support*enamel*clamp(percent/100f));
+   }
+   boolean seed=coverage>.75f&&y>125&&red<26&&toothConfidence(c)>.55f;
+   next[x]=seed?1:Math.min(reach+1,depth+1);
+   pixels[x]=v;
+  }
  }
 }

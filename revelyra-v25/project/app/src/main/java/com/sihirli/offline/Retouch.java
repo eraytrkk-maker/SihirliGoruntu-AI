@@ -98,8 +98,8 @@ final class Retouch {
     int bottom=Math.min(h,(int)Math.ceil(bb.bottom));
     int rw=r-l;
     if(rw<3)continue;
-    int reach=Math.max(2,Math.round(rw*.055f));
-    int margin=Math.max(1,Math.round(rw*.018f));
+    int reach=Math.max(2,Math.round(rw*.105f));
+    int margin=Math.max(1,Math.round(rw*.06f));
     int top=Math.max(0,(int)Math.floor(bb.top)-margin);
     int rh=bottom-top;
     if(rh<2)continue;
@@ -110,29 +110,18 @@ final class Retouch {
      Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
      paint.setColor(Color.WHITE);
      canvas.drawPath(path,paint);
-     int[] mp=new int[rw],px=new int[rw],distance=new int[rw],outside=new int[rw];
+     int[] rowOriginal=new int[rw],mp=new int[rw],px=new int[rw],distance=new int[rw],next=new int[rw],outside=new int[rw];
      Arrays.fill(distance,reach+1);
      // Scan upward from bright enamel. Stop at dark gaps and red tissue.
      for(int y=bottom-1;y>=top;y--){
       if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");
       mask.getPixels(mp,0,rw,0,y-top,rw,1);
       src.getPixels(px,0,rw,l,y,rw,1);
-      for(int x=0;x<rw;x++){
-       int c=px[x];
-       float coverage=(mp[x]>>>24)/255f;
-       int v=HybridPixels.whiten(c,whiten,coverage);
-       outside[x]=coverage>.5f?0:outside[x]+1;
-       int red=ch(c,16)-ch(c,8);
-       if(lum(c)<82||red>=42||ch(c,8)+10<ch(c,0))distance[x]=reach+1;
-       float support=clamp((reach+1-distance[x])/(reach*.45f),0,1)
-          *clamp((margin+1-outside[x])/(float)(margin+1),0,1);
-       v=HybridPixels.upperEdge(c,v,support*whiten/100f);
-       if(coverage>.8f&&lum(c)>145&&red<19&&HybridPixels.toothConfidence(c)>.75f)
-        distance[x]=1;
-       else distance[x]++;
-       if(v!=c)changed=true;
-       px[x]=v;
-      }
+      int[] original=rowOriginal;
+      System.arraycopy(px,0,original,0,rw);
+      HybridPixels.whitenRow(px,mp,distance,next,outside,reach,margin,whiten);
+      int[] swap=distance;distance=next;next=swap;
+      if(!Arrays.equals(original,px))changed=true;
       out.setPixels(px,0,rw,l,y,rw,1);
      }
     }finally{mask.recycle();}
