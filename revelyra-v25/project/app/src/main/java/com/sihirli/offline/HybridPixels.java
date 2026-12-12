@@ -28,6 +28,72 @@ final class HybridPixels {
    b+yellowCorrection*.886f+redCorrection*.299f+lift);
  }
 
+ // Measure the first visible enamel band in each column of the mouth opening.
+ // Two separate bands can occur when both rows of teeth are visible.
+ private static boolean enamel(int pixel,int mask){
+  float red=ch(pixel,16)-ch(pixel,8),warmth=ch(pixel,8)-ch(pixel,0);
+  return (mask>>>24)>=192&&lum(pixel)>=108&&red<30&&red<2.4f*warmth+21
+    &&toothConfidence(pixel)>.62f;
+ }
+
+ static boolean restoreTeeth(int[] pixels,int[] mask,int[] output,int width,int height){
+  if(width<16||height<5)return false;
+  int[] tops=new int[width],edges=new int[width],limits=new int[width];
+  for(int x=0;x<width;x++){
+   int y=0,run=0;
+   for(;y<height;y++){
+    int i=y*width+x;
+    if(enamel(pixels[i],mask[i]))run++;
+    else if(run>=2)break;
+    else run=0;
+   }
+   if(run<2||y==height||y-run>=height*.58f)continue;
+   // Room below the edge must belong to the opening, even for a long tooth.
+   if((mask[y*width+x]>>>24)<192)continue;
+   tops[x]=y-run;
+   edges[x]=y;
+   int limit=y+1;
+   while(limit<height&&(mask[limit*width+x]>>>24)>=192&&!enamel(pixels[limit*width+x],mask[limit*width+x]))limit++;
+   limits[x]=limit;
+  }
+  int radius=Math.max(4,Math.round(width*.23f));
+  boolean changed=false;
+  for(int x=0;x<width;x++){
+   int edge=edges[x];
+   if(edge==0)continue;
+   float target=alignedEdge(edges,x,radius);
+   int top=tops[x],limit=limits[x];
+   float limitUp=(edge-top)*.48f,limitDown=Math.max(0,(limit-edge-1)*.65f);
+   float shift=Math.max(-limitUp,Math.min(limitDown,(target-edge)*.88f));
+   if(Math.abs(shift)<.45f)continue;
+   for(int y=top+1;y<limit-1;y++){
+    int i=y*width+x;
+    float sourceY=y-shift*Math.min((y-top)/(float)(edge-top),(limit-1-y)/(float)Math.max(1,limit-1-edge));
+    int lo=(int)Math.floor(sourceY),hi=(int)Math.ceil(sourceY);
+    if(lo<top||hi>=limit)continue;
+    int a=lo*width+x,b=hi*width+x;
+    if((mask[a]>>>24)<192||(mask[b]>>>24)<192)continue;
+    int adjusted=mix(pixels[a],pixels[b],sourceY-lo);
+    output[i]=adjusted;
+    changed|=adjusted!=pixels[i];
+   }
+  }
+  return changed;
+ }
+
+ // Use equally distant neighbors to retain the slope and curvature of a tilted smile.
+ private static float alignedEdge(int[] edges,int x,int radius){
+  float total=0;
+  int count=0;
+  for(int d=Math.max(2,radius/3);d<=radius&&x-d>=0&&x+d<edges.length;d++){
+   int a=edges[x-d],b=edges[x+d];
+   if(a==0||b==0)continue;
+   total+=(a+b)*.5f;
+   count++;
+  }
+  return count>=2?total/count:edges[x];
+ }
+
  // Walk upward from enamel. Only carry support across continuous tooth-like colors.
  static void whitenRow(int[] pixels,int[] mask,int[] below,int[] next,int[] outside,
                        int reach,int margin,int percent){

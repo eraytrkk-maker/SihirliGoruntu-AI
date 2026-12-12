@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
  PlaySubscription subscription;
  boolean playPremium;
  String playPrice="",playOfferStatus="";
- WebView web; Uri selected,saved; boolean video,adBusy,adsReady; volatile Engine active; volatile Thread worker; File result,retouched;
+ WebView web; Uri selected,saved; boolean video,adBusy,adsReady; volatile Engine active; volatile Thread worker; File result,restored,retouched;
  volatile int whitePercent=100;
  private Bitmap readWhite(File plain,File max,int percent)throws IOException {
   if(plain.equals(max)||percent<=0)return BitmapFactory.decodeFile(plain.getAbsolutePath());
@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
   }finally{if(top!=null)top.recycle();else base.recycle();}
  }
   String before="",after=""; long started; SharedPreferences prefs; boolean paidSave,paidClean,counted; int exportEffect=0,exportAmount=100,exportStrength=100,exportLight=0; boolean exportJpg=false;
- @Override public void onCreate(Bundle state){super.onCreate(state);if(state!=null&&state.getString("pendingCapture")!=null)pendingCapture=new File(state.getString("pendingCapture"));getWindow().setStatusBarColor(0xff4a192c);getWindow().setNavigationBarColor(0xff30101e);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);prefs=getSharedPreferences("daily",MODE_PRIVATE);prefs.edit().remove("vosr_running").apply();web=new WebView(this);web.setBackgroundColor(0xff4a192c);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);web.addJavascriptInterface(new Bridge(),"Revelyra");web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;} @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){Uri u=r.getUrl();if(!"https".equals(u.getScheme())||!"revelyra.local".equals(u.getHost()))return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));String p=u.getPath();try{if("/preview-before.jpg".equals(p)||"/preview-after.png".equals(p)||"/preview-white.png".equals(p)){File f=new File(getCacheDir(),p.substring(1));if(f.isFile())return new WebResourceResponse(p.endsWith(".png")?"image/png":"image/jpeg",null,new FileInputStream(f));}if("/revelyra_progress.png".equals(p))return new WebResourceResponse("image/png",null,getAssets().open("revelyra_progress.png"));if("/v25-language.js".equals(p))return new WebResourceResponse("application/javascript","UTF-8",getAssets().open("v25-language.js"));if("/index.html".equals(p))return new WebResourceResponse("text/html","UTF-8",getAssets().open("index.html"));if("/logo.webp".equals(p)||"/demo-before.webp".equals(p)||"/intro_old.webp".equals(p)||"/intro_new.webp".equals(p))return new WebResourceResponse("image/webp",null,getAssets().open(p.substring(1)));}catch(Exception ignored){}return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));} @Override public void onPageFinished(WebView v,String url){quota();js("onAppVersion",BuildConfig.VERSION_NAME);publishOffer();}});root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+ @Override public void onCreate(Bundle state){super.onCreate(state);if(state!=null&&state.getString("pendingCapture")!=null)pendingCapture=new File(state.getString("pendingCapture"));getWindow().setStatusBarColor(0xff4a192c);getWindow().setNavigationBarColor(0xff30101e);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);prefs=getSharedPreferences("daily",MODE_PRIVATE);prefs.edit().remove("vosr_running").apply();web=new WebView(this);web.setBackgroundColor(0xff4a192c);web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);web.addJavascriptInterface(new Bridge(),"Revelyra");web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;} @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){Uri u=r.getUrl();if(!"https".equals(u.getScheme())||!"revelyra.local".equals(u.getHost()))return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));String p=u.getPath();try{if("/preview-before.jpg".equals(p)||"/preview-after.png".equals(p)||"/preview-white.png".equals(p)||"/preview-restored.png".equals(p)){File f=new File(getCacheDir(),p.substring(1));if(f.isFile())return new WebResourceResponse(p.endsWith(".png")?"image/png":"image/jpeg",null,new FileInputStream(f));}if("/revelyra_progress.png".equals(p))return new WebResourceResponse("image/png",null,getAssets().open("revelyra_progress.png"));if("/v25-language.js".equals(p))return new WebResourceResponse("application/javascript","UTF-8",getAssets().open("v25-language.js"));if("/index.html".equals(p))return new WebResourceResponse("text/html","UTF-8",getAssets().open("index.html"));if("/logo.webp".equals(p)||"/demo-before.webp".equals(p)||"/intro_old.webp".equals(p)||"/intro_new.webp".equals(p))return new WebResourceResponse("image/webp",null,getAssets().open(p.substring(1)));}catch(Exception ignored){}return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));} @Override public void onPageFinished(WebView v,String url){quota();js("onAppVersion",BuildConfig.VERSION_NAME);publishOffer();}});root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.addView(web,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
  if(Build.VERSION.SDK_INT>=35){
   root.setOnApplyWindowInsetsListener((view,insets)->{
    Insets padding=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
@@ -108,7 +108,10 @@ public class MainActivity extends Activity {
   });}
   @JavascriptInterface public void loadSubscription(){runOnUiThread(()->subscription.refresh(false));}
  @JavascriptInterface public void premiumTest(boolean enabled){runOnUiThread(()->setPremiumTest(enabled));} @JavascriptInterface public void adPage(boolean home){runOnUiThread(()->MainActivity.this.adPage(home));} @JavascriptInterface public void exitResult(){runOnUiThread(()->MainActivity.this.exitResult());} @JavascriptInterface public void bonus(boolean openPicker){runOnUiThread(()->MainActivity.this.bonus(false));} @JavascriptInterface public void bonusAndPick(){runOnUiThread(()->MainActivity.this.bonus(true));} @JavascriptInterface public void analyze(int id){runOnUiThread(()->analyzePhoto(id));} @JavascriptInterface public void camera(){runOnUiThread(()->capturePhoto());} @JavascriptInterface public void pick(boolean v){runOnUiThread(()->pickMedia(v));} @JavascriptInterface public void clear(){runOnUiThread(()->{if(worker==null&&!adBusy){selected=null;releaseCapturedPhoto();clearResult();}});} @JavascriptInterface public void develop(String q,String mode,boolean faces){runOnUiThread(()->begin(q,mode,faces));} @JavascriptInterface public void cancel(){runOnUiThread(()->{if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();});} @JavascriptInterface public void whiteLevel(int n){whitePercent=Math.max(0,Math.min(100,n));} @JavascriptInterface public void save(boolean clean,int effect,int amount,boolean jpg,int strength,int light){runOnUiThread(()->requestSave(clean,effect,amount,jpg,strength,light));} @JavascriptInterface public void open(){runOnUiThread(()->openSaved());} @JavascriptInterface public void fullscreen(int effect,int amount,int strength,int light){runOnUiThread(()->full(effect,amount,strength,light));} @JavascriptInterface public void retouch(int teeth,boolean reset){
-  runOnUiThread(()->applyRetouch(teeth,reset));
+  runOnUiThread(()->applyRetouch(teeth,reset,false));
+ }
+ @JavascriptInterface public void restoreTeeth(boolean reset){
+  runOnUiThread(()->applyRetouch(whitePercent,reset,true));
  } @JavascriptInterface public void refresh(){runOnUiThread(()->quota());} }
  void analyzePhoto(int id){final Uri input=selected;if(input==null||video){js("onAnalysis",id,"Fotoğraf seçilemedi.",true);return;}new Thread(()->{Bitmap b=null,small=null;com.google.mlkit.vision.face.FaceDetector detector=null;try{b=decode(input,800);small=Engine.scale(b,Math.max(1,Math.round(b.getWidth()*Math.min(1f,256f/Math.max(b.getWidth(),b.getHeight())))),Math.max(1,Math.round(b.getHeight()*Math.min(1f,256f/Math.max(b.getWidth(),b.getHeight())))));int w=small.getWidth(),h=small.getHeight();double sum=0,ls=0,lss=0;int n=0;for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){float c=Retouch.lum(small.getPixel(x,y));double lap=4*c-Retouch.lum(small.getPixel(x-1,y))-Retouch.lum(small.getPixel(x+1,y))-Retouch.lum(small.getPixel(x,y-1))-Retouch.lum(small.getPixel(x,y+1));sum+=c;ls+=lap;lss+=lap*lap;n++;}StringBuilder msg=new StringBuilder();boolean warn=false;double mean=sum/Math.max(1,n),variance=lss/Math.max(1,n)-Math.pow(ls/Math.max(1,n),2);if(mean<48||mean>220){msg.append("• Işık koşulları zor; ayrıntılar sınırlı olabilir.\n");warn=true;}if(variance<35){msg.append("• Netlik düşük olabilir; kayıp ayrıntılar geri gelmeyebilir.\n");warn=true;}if(Math.min(b.getWidth(),b.getHeight())<160){msg.append("• Görüntü küçük; detaylar sınırlı olabilir.\n");warn=true;}detector=com.google.mlkit.vision.face.FaceDetection.getClient(new com.google.mlkit.vision.face.FaceDetectorOptions.Builder().setPerformanceMode(com.google.mlkit.vision.face.FaceDetectorOptions.PERFORMANCE_MODE_FAST).setMinFaceSize(.08f).build());java.util.List<com.google.mlkit.vision.face.Face> faces=com.google.android.gms.tasks.Tasks.await(detector.process(com.google.mlkit.vision.common.InputImage.fromBitmap(b,0)),8,java.util.concurrent.TimeUnit.SECONDS);if(faces.isEmpty()){msg.append("• Yüz algılanmadı. Genel HD geliştirme kullanılabilir; yüz restorasyonu uygulanmayabilir.");warn=true;}else{boolean angle=false;for(com.google.mlkit.vision.face.Face f:faces)if(Math.abs(f.getHeadEulerAngleY())>35||Math.abs(f.getHeadEulerAngleZ())>35)angle=true;msg.append("• ").append(faces.size()).append(" yüz algılandı.");if(angle){msg.append("\n• Yüz açısı restorasyonu sınırlayabilir.");warn=true;}}if(!warn)msg.append("\n• Ön analizde belirgin uyum sorunu bulunmadı.");js("onAnalysis",id,msg.toString(),warn);}catch(Exception e){js("onAnalysis",id,"Ön analiz tamamlanamadı. Genel geliştirmeyi deneyebilirsiniz.",true);}finally{if(detector!=null)detector.close();if(small!=null&&small!=b)small.recycle();if(b!=null)b.recycle();}}).start();}
  void pickMedia(boolean v){if(worker!=null||adBusy)return;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType(v?"video/*":"image/*").addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,v?2:1);}
@@ -138,7 +141,7 @@ public class MainActivity extends Activity {
   if(selectedCapture!=null)selectedCapture.delete();
   selectedCapture=null;
  }
- void clearResult(){if(retouched!=null)retouched.delete();retouched=null;if(result!=null)result.delete();result=null;saved=null;before="";after="";paidSave=false;paidClean=false;counted=false;}
+ void clearResult(){if(restored!=null)restored.delete();restored=null;if(retouched!=null)retouched.delete();retouched=null;if(result!=null)result.delete();result=null;saved=null;before="";after="";paidSave=false;paidClean=false;counted=false;}
  String name(Uri uri){try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return "Seçilen dosya";}
  Bitmap decode(Uri uri,int limit)throws Exception{return ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(),uri),(d,i,s)->{d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);int w=i.getSize().getWidth(),h=i.getSize().getHeight();double k=Math.min(1.,limit/(double)Math.max(w,h));d.setTargetSize(Math.max(1,(int)Math.round(w*k)),Math.max(1,(int)Math.round(h*k)));});}
  String imageData(Bitmap bitmap,int cap){double k=Math.min(1.,cap/(double)Math.max(bitmap.getWidth(),bitmap.getHeight()));Bitmap b=Engine.scale(bitmap,(int)Math.round(bitmap.getWidth()*k),(int)Math.round(bitmap.getHeight()*k));ByteArrayOutputStream stream=new ByteArrayOutputStream();b.compress(Bitmap.CompressFormat.JPEG,88,stream);if(b!=bitmap)b.recycle();return "data:image/jpeg;base64,"+android.util.Base64.encodeToString(stream.toByteArray(),android.util.Base64.NO_WRAP);}
@@ -186,56 +189,80 @@ public class MainActivity extends Activity {
   try{int w=out.getWidth(),h=out.getHeight(),step=Math.max(1,Math.max(w,h)/512);long sum=0,count=0;int[] a=new int[w],b=new int[w];for(int y=0;y<h;y+=step){baseline.getPixels(a,0,w,0,y,w,1);out.getPixels(b,0,w,0,y,w,1);for(int x=0;x<w;x+=step){for(int shift=0;shift<=16;shift+=8){sum+=Math.abs(((a[x]>>shift)&255)-((b[x]>>shift)&255));count++;}}}return sum/(double)Math.max(1,count);}finally{if(baseline!=src&&baseline!=out)baseline.recycle();}
  }
  static String reason(Throwable e){String m=e.getMessage();return m==null||m.trim().isEmpty()?e.getClass().getSimpleName():m.substring(0,Math.min(240,m.length()));}
- void saveResult(boolean clean){if(result==null||worker!=null)return;final File plain=result,src=retouched!=null?retouched:result;final int white=whitePercent;final boolean v=video,jpg=exportJpg;final int effect=exportEffect,amount=exportAmount,strength=exportStrength,light=exportLight;final Uri input=selected;js("onExportBusy",true);worker=new Thread(()->{File tmp=null;Uri uri=null;try{File export=src;if(v&&!clean){tmp=File.createTempFile("watermark_",".mp4",getCacheDir());Video.watermarked(this,Uri.fromFile(src),tmp,s->android.util.Log.d("Revelyra",s));export=tmp;}else if(!v){tmp=File.createTempFile("export_",jpg?".jpg":".png",getCacheDir());Bitmap b=readWhite(plain,src,white);if(b==null)throw new IOException("Görüntü okunamadı");Bitmap original=null,mixed=null,out=null;try{Bitmap base=b;if(strength<100){original=decode(input,3072);mixed=Effects.blend(original,b,strength);base=mixed;}out=Effects.apply(base,effect,amount);if(!clean){
+ void saveResult(boolean clean){if(result==null||worker!=null)return;final File plain=restored!=null?restored:result,src=retouched!=null?retouched:plain;final int white=whitePercent;final boolean v=video,jpg=exportJpg;final int effect=exportEffect,amount=exportAmount,strength=exportStrength,light=exportLight;final Uri input=selected;js("onExportBusy",true);worker=new Thread(()->{File tmp=null;Uri uri=null;try{File export=src;if(v&&!clean){tmp=File.createTempFile("watermark_",".mp4",getCacheDir());Video.watermarked(this,Uri.fromFile(src),tmp,s->android.util.Log.d("Revelyra",s));export=tmp;}else if(!v){tmp=File.createTempFile("export_",jpg?".jpg":".png",getCacheDir());Bitmap b=readWhite(plain,src,white);if(b==null)throw new IOException("Görüntü okunamadı");Bitmap original=null,mixed=null,out=null;try{Bitmap base=b;if(strength<100){original=decode(input,3072);mixed=Effects.blend(original,b,strength);base=mixed;}out=Effects.apply(base,effect,amount);if(!clean){
  if(!out.isMutable()){Bitmap marked=out.copy(Bitmap.Config.ARGB_8888,true);if(marked==null)throw new IOException("Filigran tamponu oluşturulamadı");out.recycle();out=marked;}
  Effects.mark(this,out);
 }try(OutputStream os=new FileOutputStream(tmp)){if(!out.compress(jpg?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,97,os))throw new IOException("Dosya yazılamadı");}}finally{if(original!=null)original.recycle();if(mixed!=null)mixed.recycle();if(out!=null)out.recycle();b.recycle();}export=tmp;}ContentValues values=new ContentValues();values.put(MediaStore.MediaColumns.DISPLAY_NAME,"REVELYRA_"+System.currentTimeMillis()+(v?".mp4":jpg?".jpg":".png"));values.put(MediaStore.MediaColumns.MIME_TYPE,v?"video/mp4":jpg?"image/jpeg":"image/png");values.put(MediaStore.MediaColumns.RELATIVE_PATH,v?"Movies/REVELYRA":"Pictures/REVELYRA");values.put(MediaStore.MediaColumns.IS_PENDING,1);uri=getContentResolver().insert(v?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);if(uri==null)throw new IOException("Galeri açılamadı");try(InputStream in=new FileInputStream(export);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Galeri dosyası açılamadı");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}values.clear();values.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(uri,values,null,null);final Uri finished=uri;uri=null;runOnUiThread(()->{worker=null;roll();if(!counted){consume(v);counted=true;}saved=finished;quota();js("onExportBusy",false);js("onSaved",true,"REVELYRA albümüne kaydedildi.");});}catch(Throwable e){if(uri!=null)getContentResolver().delete(uri,null,null);runOnUiThread(()->{worker=null;js("onExportBusy",false);js("onSaved",false,"Kaydedilemedi: "+reason(e)+". Reklam ödülün korunuyor.");});}finally{if(tmp!=null)tmp.delete();}});worker.start();}
  void openSaved(){if(saved==null)return;try{startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(saved,video?"video/mp4":"image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception e){js("onSaved",true,"REVELYRA albümünden açabilirsin.");}}
- void applyRetouch(int teeth,boolean reset) {
+ private File writeRetouch(Bitmap bitmap)throws IOException {
+  File file=File.createTempFile("retouched_",".png",getCacheDir());
+  try(OutputStream stream=new FileOutputStream(file)){
+   if(!bitmap.compress(Bitmap.CompressFormat.PNG,100,stream))throw new IOException("Rötuş yazılamadı");
+  }catch(IOException|RuntimeException|Error error){
+   file.delete();
+   throw error;
+  }
+  return file;
+ }
+
+ void applyRetouch(int teeth,boolean reset,boolean restoration) {
   if(result==null||video||worker!=null||adBusy) {
    js("onRetouchError","Rötuş şu anda kullanılamıyor.");
    return;
   }
+  if(restoration&&reset&&restored==null){
+   js("onRetouchError","Sıfırlanacak diş restorasyonu yok.");
+   return;
+  }
   int intensity=Math.max(0,Math.min(100,teeth));
-  int automatic=reset||intensity==0?0:100;
-  final File base=result;
+  boolean whiten=restoration?retouched!=null:!reset&&intensity>0;
+  final File base=result,plain=restoration||restored==null?base:restored;
   js("onRetouchBusy",true);
   worker=new Thread(()->{
-   File tmp=null;
-   Bitmap original=null,edited=null;
+   File restoredFile=null,whiteFile=null;
+   Bitmap original=null,repaired=null,whitened=null;
    try {
-    original=BitmapFactory.decodeFile(base.getAbsolutePath());
-    if(original==null)throw new IOException("Fotoğraf okunamadı");
-    Retouch.Output out=Retouch.apply(original,automatic);
-    edited=out.bitmap;
-    if(automatic>0&&!out.teeth) {
-     runOnUiThread(()->{
-      worker=null;
-      js("onFaceMissing","Görünür diş bulunamadı. Dişlerin net göründüğü bir fotoğraf dene.");
-     });
-     return;
+    if((restoration&&!reset)||whiten){
+     original=BitmapFactory.decodeFile(plain.getAbsolutePath());
+     if(original==null)throw new IOException("Fotoğraf okunamadı");
+    }
+    if(restoration&&!reset){
+     Retouch.Output out=Retouch.restore(original);
+     repaired=out.bitmap;
+     if(!out.teeth)throw new IOException("Dişlerde düzeltilebilecek ayrıntı bulunamadı.");
+     original.recycle();
+     original=null;
+     restoredFile=writeRetouch(repaired);
+    }
+    if(whiten){
+     Retouch.Output out=Retouch.apply(repaired!=null?repaired:original,100);
+     whitened=out.bitmap;
+     if(out.teeth)whiteFile=writeRetouch(whitened);
+     else throw new IOException(restoration?"Diş beyazlatma korunamadığı için değişiklik uygulanmadı.":"Görünür diş bulunamadı. Dişlerin net göründüğü bir fotoğraf dene.");
     }
     if(Thread.currentThread().isInterrupted())throw new IOException("Rötuş iptal edildi");
-    boolean changed=automatic>0&&out.teeth;
-    if(changed) {
-     tmp=File.createTempFile("retouched_",".png",getCacheDir());
-     try(OutputStream os=new FileOutputStream(tmp)) {
-      if(!edited.compress(Bitmap.CompressFormat.PNG,100,os))throw new IOException("Rötuş yazılamadı");
-     }
-    }
-    String preview=changed?previewFile(edited,"preview-white.png"):"";
-    final File finished=tmp;
-    tmp=null;
-    String message=reset?"Rötuşlar sıfırlandı.":!changed?"Görüntüde değişiklik oluşmadı.":"Diş beyazlatma uygulandı.";
+    String preview=whiteFile==null?"":previewFile(whitened,"preview-white.png");
+    String restoredPreview=restoredFile==null?"":previewFile(repaired,"preview-restored.png");
+    final File finishedRestore=restoredFile,finishedWhite=whiteFile;
+    restoredFile=null;
+    whiteFile=null;
+    String message=restoration?(reset?"Diş restorasyonu sıfırlandı.":"Diş restorasyonu uygulandı.")
+      :(reset?"Rötuşlar sıfırlandı.":"Diş beyazlatma uygulandı.");
     runOnUiThread(()->{
      worker=null;
      if(isDestroyed()||!base.equals(result)) {
-      if(finished!=null)finished.delete();
+      if(finishedRestore!=null)finishedRestore.delete();
+      if(finishedWhite!=null)finishedWhite.delete();
       return;
      }
+     if(restoration){
+      if(restored!=null)restored.delete();
+      restored=finishedRestore;
+     }
      if(retouched!=null)retouched.delete();
-     retouched=finished;
-     whitePercent=intensity;js("onRetouched",preview,message,changed,intensity);
+     retouched=finishedWhite;
+     whitePercent=intensity;
+     js("onRetouched",preview,message,finishedWhite!=null,intensity,restoration,restoredPreview);
     });
    } catch(Throwable error) {
     runOnUiThread(()->{
@@ -244,13 +271,15 @@ public class MainActivity extends Activity {
     });
    } finally {
     if(original!=null)original.recycle();
-    if(edited!=null)edited.recycle();
-    if(tmp!=null)tmp.delete();
+    if(repaired!=null)repaired.recycle();
+    if(whitened!=null)whitened.recycle();
+    if(restoredFile!=null)restoredFile.delete();
+    if(whiteFile!=null)whiteFile.delete();
    }
   });
   worker.start();
  }
- void full(int effect,int amount,int strength,int light){if(result==null||worker!=null)return;final File plain=result,shown=retouched!=null?retouched:result;final int white=whitePercent;final Uri original=selected;Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar);LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setBackgroundColor(0xff07080e);Button close=new Button(this);close.setText("✕");close.setContentDescription("Kapat");close.setTextColor(0xfff7d7a5);close.setTextSize(20);android.graphics.drawable.GradientDrawable closeBg=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff765135,0xff21160f});closeBg.setCornerRadius(80);closeBg.setStroke(2,0xffdbad72);close.setBackground(closeBg);close.setOnClickListener(v->d.dismiss());int dp=(int)(48*getResources().getDisplayMetrics().density);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp,dp);cp.gravity=android.view.Gravity.RIGHT;cp.setMargins(8,8,12,8);layout.addView(close,cp);if(video){VideoView vv=new VideoView(this);layout.addView(vv,new LinearLayout.LayoutParams(-1,0,1));MediaController ctl=new MediaController(this);ctl.setAnchorView(vv);vv.setMediaController(ctl);vv.setVideoPath(result.getAbsolutePath());d.setOnDismissListener(x->vv.stopPlayback());d.setContentView(layout);d.show();vv.start();}else{WebView w=new WebView(this);w.setBackgroundColor(0xff07080e);w.getSettings().setJavaScriptEnabled(true);w.getSettings().setBuiltInZoomControls(false);w.getSettings().setDisplayZoomControls(false);w.getSettings().setUseWideViewPort(true);w.getSettings().setLoadWithOverviewMode(true);w.getSettings().setAllowFileAccess(false);w.getSettings().setAllowContentAccess(false);w.setWebViewClient(new WebViewClient(){@Override public WebResourceResponse shouldInterceptRequest(WebView x,WebResourceRequest r){try{if("https://revelyra.local/full.png".equals(r.getUrl().toString())){
+ void full(int effect,int amount,int strength,int light){if(result==null||worker!=null)return;final File plain=restored!=null?restored:result,shown=retouched!=null?retouched:plain;final int white=whitePercent;final Uri original=selected;Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar);LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setBackgroundColor(0xff07080e);Button close=new Button(this);close.setText("✕");close.setContentDescription("Kapat");close.setTextColor(0xfff7d7a5);close.setTextSize(20);android.graphics.drawable.GradientDrawable closeBg=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xff765135,0xff21160f});closeBg.setCornerRadius(80);closeBg.setStroke(2,0xffdbad72);close.setBackground(closeBg);close.setOnClickListener(v->d.dismiss());int dp=(int)(48*getResources().getDisplayMetrics().density);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp,dp);cp.gravity=android.view.Gravity.RIGHT;cp.setMargins(8,8,12,8);layout.addView(close,cp);if(video){VideoView vv=new VideoView(this);layout.addView(vv,new LinearLayout.LayoutParams(-1,0,1));MediaController ctl=new MediaController(this);ctl.setAnchorView(vv);vv.setMediaController(ctl);vv.setVideoPath(result.getAbsolutePath());d.setOnDismissListener(x->vv.stopPlayback());d.setContentView(layout);d.show();vv.start();}else{WebView w=new WebView(this);w.setBackgroundColor(0xff07080e);w.getSettings().setJavaScriptEnabled(true);w.getSettings().setBuiltInZoomControls(false);w.getSettings().setDisplayZoomControls(false);w.getSettings().setUseWideViewPort(true);w.getSettings().setLoadWithOverviewMode(true);w.getSettings().setAllowFileAccess(false);w.getSettings().setAllowContentAccess(false);w.setWebViewClient(new WebViewClient(){@Override public WebResourceResponse shouldInterceptRequest(WebView x,WebResourceRequest r){try{if("https://revelyra.local/full.png".equals(r.getUrl().toString())){
  if(plain.equals(shown)||white>=100)return new WebResourceResponse("image/png",null,new FileInputStream(shown));
  Bitmap adjusted=readWhite(plain,shown,white);
  if(adjusted==null)throw new IOException("Önizleme açılamadı");

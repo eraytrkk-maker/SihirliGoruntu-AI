@@ -85,8 +85,16 @@ final class Retouch {
  }
 
  static Output apply(Bitmap src,int whiten)throws Exception{
+  return edit(src,whiten,false);
+ }
+
+ static Output restore(Bitmap src)throws Exception{
+  return edit(src,0,true);
+ }
+
+ private static Output edit(Bitmap src,int whiten,boolean restore)throws Exception{
   Bitmap out=src.copy(Bitmap.Config.ARGB_8888,true);
-  if(whiten==0)return new Output(out,true,true);
+  if(!restore&&whiten==0)return new Output(out,true,true);
   int w=src.getWidth(),h=src.getHeight();
   try {
    List<Path> mouths=mouthPaths(src);
@@ -100,7 +108,7 @@ final class Retouch {
     if(rw<3)continue;
     int reach=Math.max(2,Math.round(rw*.105f));
     int margin=Math.max(1,Math.round(rw*.06f));
-    int top=Math.max(0,(int)Math.floor(bb.top)-margin);
+    int top=Math.max(0,(int)Math.floor(bb.top)-(restore?0:margin));
     int rh=bottom-top;
     if(rh<2)continue;
     Bitmap mask=Bitmap.createBitmap(rw,rh,Bitmap.Config.ARGB_8888);
@@ -110,6 +118,18 @@ final class Retouch {
      Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
      paint.setColor(Color.WHITE);
      canvas.drawPath(path,paint);
+     if(restore){
+      if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");
+      int[] pixels=new int[rw*rh],coverage=new int[rw*rh];
+      src.getPixels(pixels,0,rw,l,top,rw,rh);
+      mask.getPixels(coverage,0,rw,0,0,rw,rh);
+      int[] repaired=pixels.clone();
+      if(HybridPixels.restoreTeeth(pixels,coverage,repaired,rw,rh)){
+       out.setPixels(repaired,0,rw,l,top,rw,rh);
+       changed=true;
+      }
+      continue;
+     }
      int[] rowOriginal=new int[rw],mp=new int[rw],px=new int[rw],distance=new int[rw],next=new int[rw],outside=new int[rw];
      Arrays.fill(distance,reach+1);
      // Scan upward from bright enamel. Stop at dark gaps and red tissue.
