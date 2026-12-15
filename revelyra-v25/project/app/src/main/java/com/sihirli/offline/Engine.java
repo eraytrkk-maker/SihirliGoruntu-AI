@@ -533,21 +533,26 @@ final class Engine implements AutoCloseable {
   }
   if(samples<12)return;
   float referenceRed=red/samples,referenceBlue=blue/samples,referenceLight=luminance/samples;
-  float lowerStart=Math.max(distance*.045f,lowerEdge+distance*.012f);
+  float lowerStart=Math.max(distance*.043f,lowerEdge+distance*.009f);
   float upperStart=Math.max(distance*.038f,-upperEdge+distance*.010f);
-  for(int y=0;y<h;y++){
+  int radius=Math.max(1,Math.min(7,Math.round(distance*.026f)));
+  int[] result=pixels.clone();
+  for(int y=radius;y<h-radius;y++){
    check();
-   for(int x=0;x<w;x++){
+   for(int x=radius;x<w-radius;x++){
     float dx=left+x+.5f-cx,dy=top+y+.5f-cy;
     float u=(dx*axisX+dy*axisY)/rx,v=-dx*axisY+dy*axisX;
     float lateral=HybridPixels.clamp((1-u*u)*2.8f);
     float weight=lateral*HybridPixels.eyeSkinBand(v,distance,upperStart,lowerStart);
     if(weight<=0)continue;
-    int i=y*w+x;
-    pixels[i]=HybridPixels.matchEyeSkin(pixels[i],referenceRed,referenceBlue,referenceLight,weight,v>=0);
+    int i=y*w+x,vertical=radius*w;
+    float localLight=(2*HybridPixels.lum(pixels[i])+HybridPixels.lum(pixels[i-radius])
+      +HybridPixels.lum(pixels[i+radius])+HybridPixels.lum(pixels[i-vertical])
+      +HybridPixels.lum(pixels[i+vertical]))/6f;
+    result[i]=HybridPixels.matchEyeSkin(pixels[i],referenceRed,referenceBlue,referenceLight,localLight,weight,v>=0);
    }
   }
-  image.setPixels(pixels,0,w,left,top,w,h);
+  image.setPixels(result,0,w,left,top,w,h);
  }
 
  private void sharpenDistantEyes(Bitmap image,float cx,float cy,float distance,float axisX,float axisY,float boost)throws IOException{
