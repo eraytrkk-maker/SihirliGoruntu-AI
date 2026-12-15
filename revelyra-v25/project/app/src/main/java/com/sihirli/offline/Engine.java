@@ -124,7 +124,7 @@ final class Engine implements AutoCloseable {
    if(!enhancedMouths.contains(face))
     preserveMouth(face,contours,source,output,destination,sx,sy);
    Float boost=backgroundDetail.get(face);
-   preserveEyes(face,contours,source,output,destination,sx,sy,boost==null?0:boost,face==ordered.get(0));
+   preserveEyes(face,contours,source,output,destination,sx,sy,boost==null?0:boost,ordered.size()==1);
   }
  }
  private boolean enhanceAlignedFaceCrop(Bitmap source,Matrix sourceAlign,Canvas destination,
@@ -429,7 +429,7 @@ final class Engine implements AutoCloseable {
   return tone>=55&&tone<=215&&red-green>=32&&red-blue>=28;
  }
 
- void preserveEyes(Face face,Face contours,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy,float detailBoost,boolean closeSubject)throws IOException{
+ void preserveEyes(Face face,Face contours,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy,float detailBoost,boolean singlePortrait)throws IOException{
   FaceLandmark left=face.getLandmark(FaceLandmark.LEFT_EYE);
   FaceLandmark right=face.getLandmark(FaceLandmark.RIGHT_EYE);
   if(left==null||right==null)return;
@@ -441,7 +441,7 @@ final class Engine implements AutoCloseable {
   float unitX=dx/distance,unitY=dy/distance;
   float sourceDistance=(float)Math.hypot(dx*source.getWidth()/enhanced.getWidth(),
     dy*source.getHeight()/enhanced.getHeight());
-  if(closeSubject&&sourceDistance>=76f){
+  if(singlePortrait&&sourceDistance>=76f){
    preserveCloseEye(source,output,contours,FaceContour.LEFT_EYE,l.x*sx,l.y*sy,distance,unitX,unitY,sx,sy);
    preserveCloseEye(source,output,contours,FaceContour.RIGHT_EYE,r.x*sx,r.y*sy,distance,unitX,unitY,sx,sy);
    return;
