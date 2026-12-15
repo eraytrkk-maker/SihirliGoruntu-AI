@@ -131,10 +131,58 @@ final class Engine implements AutoCloseable {
    Face contours=sameFace(face,contourFace)?contourFace:null;
    if(!enhancedMouths.contains(face))
     preserveMouth(face,contours,source,output,destination,sx,sy);
+   cleanFacialSpots(face,output,sx,sy);
    Float boost=backgroundDetail.get(face);
    preserveEyes(face,contours,source,output,destination,sx,sy,boost==null?0:boost,closePortrait&&face==ordered.get(0));
   }
  }
+ private void cleanFacialSpots(Face face,Bitmap image,float sx,float sy)throws IOException{
+  FaceLandmark ea=face.getLandmark(FaceLandmark.LEFT_EYE),eb=face.getLandmark(FaceLandmark.RIGHT_EYE);
+  if(ea==null||eb==null)return;
+  PointF a=ea.getPosition(),b=eb.getPosition();
+  float cx=(a.x+b.x)*sx*.5f,cy=(a.y+b.y)*sy*.5f;
+  float dx=(b.x-a.x)*sx,dy=(b.y-a.y)*sy;
+  if(dx<0){dx=-dx;dy=-dy;}
+  float d=(float)Math.hypot(dx,dy);if(d<24)return;
+  float ax=dx/d,ay=dy/d;
+  Rect bounds=face.getBoundingBox();
+  int left=Math.max(0,(int)(bounds.left*sx)),top=Math.max(0,(int)(bounds.top*sy));
+  int right=Math.min(image.getWidth(),(int)(bounds.right*sx)),bottom=Math.min(image.getHeight(),(int)(bounds.bottom*sy));
+  int w=right-left,h=bottom-top;
+  if(w<8||h<8)return;
+  int[] src=new int[w*h];image.getPixels(src,0,w,left,top,w,h);
+  int[] row=new int[w];
+  int radius=Math.max(2,Math.min(24,Math.round(d*.045f)));
+  int[] offsets={-2,-1,0,1,2};
+  for(int y=2*radius;y<h-2*radius;y++){
+   check();System.arraycopy(src,y*w,row,0,w);
+   for(int x=2*radius;x<w-2*radius;x++){
+    float px=left+x-cx,py=top+y-cy,u=(px*ax+py*ay)/d,v=(-px*ay+py*ax)/d;
+    float cheek=HybridPixels.clamp((1-(float)Math.pow((Math.abs(u)-.56f)/.29f,2)-(float)Math.pow((v-.46f)/.28f,2))*3);
+    float forehead=HybridPixels.clamp((1-u*u/.48f-(v+.48f)*(v+.48f)/.075f)*3);
+    float mask=Math.max(cheek,forehead);if(mask<=0)continue;
+    int c=src[y*w+x];float cr=HybridPixels.ch(c,16),cg=HybridPixels.ch(c,8),cb=HybridPixels.ch(c,0),cl=HybridPixels.lum(c);
+    if(cr-cb<5||cr-cg<2||cl<55)continue;
+    float rr=0,gg=0,bb=0,n=0;
+    for(int j:offsets)for(int k:offsets){
+     if(Math.max(Math.abs(j),Math.abs(k))!=2)continue;
+     int q=src[(y+j*radius)*w+x+k*radius];
+     float r=HybridPixels.ch(q,16),g=HybridPixels.ch(q,8),bl=HybridPixels.ch(q,0);
+     if(r-bl<8||r-g<3||Math.abs(HybridPixels.lum(q)-cl)>48)continue;
+     rr+=r;gg+=g;bb+=bl;n++;
+    }
+    if(n<8)continue;
+    rr/=n;gg/=n;bb/=n;
+    float delta=.299f*(rr-cr)+.587f*(gg-cg)+.114f*(bb-cb);
+    float redness=(cr-cg)-(rr-gg);
+    float strength=mask*HybridPixels.clamp(Math.max((delta-5)/17,(redness-4)/14))*.88f;
+    if(strength<=0)continue;
+    row[x]=0xff000000|(Math.max(0,Math.min(255,Math.round(cr+(rr-cr)*strength)))<<16)|(Math.max(0,Math.min(255,Math.round(cg+(gg-cg)*strength)))<<8)|Math.max(0,Math.min(255,Math.round(cb+(bb-cb)*strength)));
+   }
+   image.setPixels(row,0,w,left,top+y,w,1);
+  }
+ }
+
  private boolean enhanceAlignedFaceCrop(Bitmap source,Matrix sourceAlign,Canvas destination,
                                         float eyeDistance,float boost,boolean useBsr)throws Exception{
   int edge=useBsr?Math.max(48,Math.min(192,Math.round(eyeDistance*4.1f)))
@@ -498,7 +546,7 @@ final class Engine implements AutoCloseable {
   }
   float angle=(float)Math.toDegrees(Math.atan2(axisY,axisX));
   blendOriginalFeature(source,output,cx,cy,rx,ry,angle,
-    new int[]{0xffffffff,0xffffffff,0xe8ffffff,0x00ffffff},new float[]{0,.58f,.77f,1});
+    new int[]{0xffffffff,0xe8ffffff,0x38ffffff,0x00ffffff},new float[]{0,.30f,.48f,1});
   harmonizeEyeSkin(enhanced,cx,cy,distance,axisX,axisY,rx,upperEdge,lowerEdge,eye);
  }
 
@@ -565,7 +613,7 @@ final class Engine implements AutoCloseable {
     float rg=HybridPixels.ch(c,16)-HybridPixels.ch(c,8);
     float bg=HybridPixels.ch(c,0)-HybridPixels.ch(c,8);
     float light=HybridPixels.lum(c);
-    if(rg<17||rg>64||light<86||light>235||bg>4)continue;
+    if(rg<5||rg>85||light<55||light>245||bg>12)continue;
     int slice=u<-.30f?0:u>.30f?2:1;
     float[] reference=cheek[slice];
     reference[0]+=rg;
