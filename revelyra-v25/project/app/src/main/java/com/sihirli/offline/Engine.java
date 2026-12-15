@@ -74,6 +74,9 @@ final class Engine implements AutoCloseable {
   }
   List<Face> ordered=new ArrayList<>(found);
   ordered.sort((a,b)->Long.compare((long)b.getBoundingBox().width()*b.getBoundingBox().height(),(long)a.getBoundingBox().width()*a.getBoundingBox().height()));
+  if(ordered.isEmpty())return;
+  Rect largest=ordered.get(0).getBoundingBox();
+  float largestArea=Math.max(1f,(float)largest.width()*largest.height());
   float sx=output.getWidth()/(float)pw,sy=output.getHeight()/(float)ph;
   Canvas destination=new Canvas(output);
   if(restoreFaces)for(Face f:ordered){
@@ -84,7 +87,9 @@ final class Engine implements AutoCloseable {
      (r.x-l.x)*source.getWidth()/pw,(r.y-l.y)*source.getHeight()/ph);
    if(sourceDistance<MIN_SOURCE_EYE_DISTANCE)continue;
    float[] from={l.x*sx,l.y*sy,r.x*sx,r.y*sy};
-   int opacity=faceOpacity(sourceDistance);
+   Rect bounds=f.getBoundingBox();
+   float relativeSize=(float)Math.sqrt((float)bounds.width()*bounds.height()/largestArea);
+   int opacity=faceOpacity(sourceDistance,relativeSize);
    Matrix align=new Matrix();if(!align.setPolyToPoly(from,0,new float[]{192.98f,239.95f,318.90f,240.19f},0,2))continue;
    Matrix inverse=new Matrix();if(!align.invert(inverse))continue;
    if(face==null){status.show("Yüz motoru yükleniyor • %92");face=shared("face.onnx");}
@@ -123,9 +128,12 @@ final class Engine implements AutoCloseable {
   return a.contains(b.centerX(),b.centerY())&&b.contains(a.centerX(),a.centerY());
  }
 
- static int faceOpacity(float sourceEyeDistance){
-  // Larger faces contain more existing detail. Keep a larger share of their original texture.
-  return Math.round(92+62*HybridPixels.clamp((116-sourceEyeDistance)/78));
+ static int faceOpacity(float sourceEyeDistance,float relativeSize){
+  float base=92+62*HybridPixels.clamp((116-sourceEyeDistance)/78);
+  // Boost smaller faces in a group without strengthening the nearest face.
+  float backgroundWeight=HybridPixels.clamp((.76f-relativeSize)/.38f);
+  float detailConfidence=HybridPixels.clamp((sourceEyeDistance-MIN_SOURCE_EYE_DISTANCE)/15f);
+  return Math.round(Math.min(216,base+78*backgroundWeight*detailConfidence));
  }
 
  // Copy the original mouth directly into output space, bypassing the 512 px face crop.
