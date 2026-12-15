@@ -48,7 +48,7 @@ final class Engine implements AutoCloseable {
       status.show("Yüz modeli çalışmadı, HD görüntü korunuyor");
      }
     }
-    correctSkinTone(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
+    correctSkinTone(src,out,false);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
    return out;
   }catch(Exception|Error ex){out.recycle();throw ex;}finally{if(small!=src)small.recycle();}
  }
@@ -83,8 +83,12 @@ final class Engine implements AutoCloseable {
   }finally{if(ref!=src)ref.recycle();}
  }
  Bitmap natural(Bitmap src)throws Exception {
-  int w=src.getWidth(),h=src.getHeight();Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] prev=new int[w],cur=new int[w],next=new int[w],dst=new int[w];
-  try{src.getPixels(cur,0,w,0,0,w,1);System.arraycopy(cur,0,prev,0,w);for(int y=0;y<h;y++){check();src.getPixels(next,0,w,0,Math.min(h-1,y+1),w,1);NaturalPixels.row(prev,cur,next,dst);out.setPixels(dst,0,w,0,y,w,1);int[] t=prev;prev=cur;cur=next;next=t;if(y%128==0)status.show("Doğal doku korunuyor • %"+Math.round(100f*y/h));}restore(src,out);return out;}catch(Exception|Error e){out.recycle();throw e;}
+  check();
+  status.show("Yüzler ve cilt inceleniyor • %35");
+  Bitmap out=src.copy(Bitmap.Config.ARGB_8888,true);
+  if(out==null)throw new IOException("Fotoğraf hazırlanamadı");
+  try{correctSkinTone(src,out,true);return out;}
+  catch(Exception|Error e){out.recycle();throw e;}
  }
  void restore(Bitmap source,Bitmap output)throws Exception {
   check();status.show("Yüzler algılanıyor • %66");
@@ -189,13 +193,13 @@ final class Engine implements AutoCloseable {
    bounds.width()*sx*.48f,bounds.height()*sy*.48f,dx/d,dy/d,
    Math.max(1,Math.min(3,Math.round(d/100f))),.48f,true);
  }
- private void correctSkinTone(Bitmap source,Bitmap output)throws Exception{
-  status.show("Cilt renkleri dengeleniyor • %96");
+ private void correctSkinTone(Bitmap source,Bitmap output,boolean quick)throws Exception{
+  status.show(quick?"Cilt temizleniyor • %60":"Cilt temizleniyor • %96");
   float k=Math.min(1f,1024f/Math.max(source.getWidth(),source.getHeight()));
   Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
   try{
    float sx=output.getWidth()/(float)probe.getWidth(),sy=output.getHeight()/(float)probe.getHeight();
-   for(Face f:detectFeatures(probe,false)){check();cleanFacialSpots(f,output,sx,sy);}
+   for(Face f:detectFeatures(probe,false)){check();if(quick)sharpenRestoredFace(f,output,sx,sy);cleanFacialSpots(f,output,sx,sy);}
   }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){check();}
   finally{if(probe!=source)probe.recycle();}
  }
@@ -206,7 +210,7 @@ final class Engine implements AutoCloseable {
   float cx=(a.x+b.x)*sx*.5f,cy=(a.y+b.y)*sy*.5f;
   float dx=(b.x-a.x)*sx,dy=(b.y-a.y)*sy;
   if(dx<0){dx=-dx;dy=-dy;}
-  float d=(float)Math.hypot(dx,dy);if(d<24)return;
+  float d=(float)Math.hypot(dx,dy);if(d<16)return;
   float ax=dx/d,ay=dy/d;
   Rect bounds=face.getBoundingBox();
   int left=Math.max(0,(int)(bounds.left*sx)),top=Math.max(0,(int)(bounds.top*sy));
@@ -223,15 +227,17 @@ final class Engine implements AutoCloseable {
     float px=left+x-cx,py=top+y-cy,u=(px*ax+py*ay)/d,v=(-px*ay+py*ax)/d;
     float cheek=HybridPixels.clamp((1-(float)Math.pow((Math.abs(u)-.52f)/.40f,2)-(float)Math.pow((v-.46f)/.37f,2))*3);
     float forehead=HybridPixels.clamp((1-u*u/.48f-(v+.52f)*(v+.52f)/.16f)*3);
-    float mask=Math.max(cheek,forehead);if(mask<=0)continue;
+    float chin=HybridPixels.clamp((1-u*u/.17f-(v-1.08f)*(v-1.08f)/.028f)*3);
+    float mask=Math.max(chin,Math.max(cheek,forehead));
+    if((v>-.30f&&v<.17f)||(v>.59f&&v<.94f&&Math.abs(u)<.50f))continue;if(mask<=0)continue;
     int c=src[y*w+x];float cr=HybridPixels.ch(c,16),cg=HybridPixels.ch(c,8),cb=HybridPixels.ch(c,0),cl=HybridPixels.lum(c);
-    if(cr-cb<0||cr-cg<0||cl<48)continue;
+    if(cr-cb<1||cr-cg< -5||cl<29)continue;
     float rr=0,gg=0,bb=0,n=0;
     for(int j:offsets)for(int k:offsets){
      if(Math.max(Math.abs(j),Math.abs(k))!=2)continue;
      int q=src[(y+j*radius)*w+x+k*radius];
      float r=HybridPixels.ch(q,16),g=HybridPixels.ch(q,8),bl=HybridPixels.ch(q,0);
-     if(r-bl<0||r-g<0||Math.abs(HybridPixels.lum(q)-cl)>65)continue;
+     if(r-bl<1||r-g< -5||Math.abs(HybridPixels.lum(q)-cl)>52)continue;
      rr+=r;gg+=g;bb+=bl;n++;
     }
     if(n<5)continue;
@@ -245,10 +251,11 @@ final class Engine implements AutoCloseable {
      int q1=src[(y+j*radius*2)*w+x+k*radius*2],q2=src[(y-j*radius*2)*w+x-k*radius*2];
      float l1=HybridPixels.lum(q1),l2=HybridPixels.lum(q2);
      float c1=HybridPixels.ch(q1,16)-HybridPixels.ch(q1,8),c2=HybridPixels.ch(q2,16)-HybridPixels.ch(q2,8);
-     if(Math.abs(l1-l2)<14&&Math.abs(c1-c2)<8&&((Math.min(l1,l2)-cl>7)||((cr-cg)-Math.max(c1,c2)>5)))votes++;
+     if(Math.abs(l1-l2)<19&&Math.abs(c1-c2)<12&&((Math.min(l1,l2)-cl>4)||((cr-cg)-Math.max(c1,c2)>3)))votes++;
     }
-    if(votes<3)continue;
-    float strength=mask*HybridPixels.clamp(Math.max((delta-5)/12,(redness-3)/9))*.90f;
+    float spot=votes>=2?HybridPixels.clamp(Math.max((delta-2)/10,(redness-1)/8))*.95f:0;
+    float smooth=.38f*HybridPixels.clamp((n-8)/6f)*HybridPixels.clamp(1-Math.abs(delta)/18f);
+    float strength=mask*Math.max(spot,smooth);
     if(strength<=0)continue;
     row[x]=0xff000000|(Math.max(0,Math.min(255,Math.round(cr+(rr-cr)*strength)))<<16)|(Math.max(0,Math.min(255,Math.round(cg+(gg-cg)*strength)))<<8)|Math.max(0,Math.min(255,Math.round(cb+(bb-cb)*strength)));
    }
