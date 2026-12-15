@@ -168,9 +168,9 @@ final class HybridPixels {
 
  static float eyeSkinBand(float dy,float distance,float upperStart,float lowerStart){
   float start=dy>=0?lowerStart:upperStart;
-  float width=distance*(dy>=0?.252f:.115f);
+  float width=distance*(dy>=0?.286f:.136f);
   float position=(Math.abs(dy)-start)/width;
-  return clamp(position*5)*clamp((1-position)*3.4f);
+  return clamp(position*8)*clamp((1-position)*3.05f);
  }
 
  static int matchEyeSkin(int color,float referenceRed,float referenceBlue,float referenceLight,
@@ -185,8 +185,8 @@ final class HybridPixels {
   float db=-blueExcess*amount;
   float dr=Math.max(-15,Math.min(15,referenceRed-rg))*(lowerLid?.87f:.56f)*amount;
   // Correct the broad shadow using local brightness so fine texture and creases remain visible.
-  float difference=referenceLight-localLight-(lowerLid?1.5f:12f);
-  float shadow=Math.max(0,lowerLid?Math.min(43,difference*.91f):Math.min(10,difference*.26f));
+  float difference=referenceLight-localLight-(lowerLid?1.0f:10f);
+  float shadow=Math.max(0,lowerLid?Math.min(52,difference*.98f):Math.min(14,difference*.32f));
   float dg=shadow*amount-.299f*dr-.114f*db;
   return rgb(r+dr+dg,g+dg,b+db+dg);
  }

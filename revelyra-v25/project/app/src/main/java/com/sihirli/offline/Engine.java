@@ -499,13 +499,54 @@ final class Engine implements AutoCloseable {
   float angle=(float)Math.toDegrees(Math.atan2(axisY,axisX));
   blendOriginalFeature(source,output,cx,cy,rx,ry,angle,
     new int[]{0xffffffff,0xffffffff,0xe8ffffff,0x00ffffff},new float[]{0,.58f,.77f,1});
-  harmonizeEyeSkin(enhanced,cx,cy,distance,axisX,axisY,rx,upperEdge,lowerEdge);
+  harmonizeEyeSkin(enhanced,cx,cy,distance,axisX,axisY,rx,upperEdge,lowerEdge,eye);
+ }
+
+ private static float[][] eyelidProfile(List<PointF> eye,float cx,float cy,float rx,
+                                        float axisX,float axisY,float top,float bottom){
+  int steps=33;
+  float[][] edges={new float[steps],new float[steps]};
+  Arrays.fill(edges[0],top);
+  Arrays.fill(edges[1],bottom);
+  if(eye.size()<6)return edges;
+  float[] px=new float[eye.size()],py=new float[eye.size()];
+  for(int i=0;i<eye.size();i++){
+   float dx=eye.get(i).x-cx,dy=eye.get(i).y-cy;
+   px[i]=dx*axisX+dy*axisY;
+   py[i]=-dx*axisY+dy*axisX;
+  }
+  int first=steps,last=-1;
+  for(int bin=0;bin<steps;bin++){
+   float x=(2f*bin/(steps-1)-1)*rx;
+   float lo=Float.MAX_VALUE,hi=-Float.MAX_VALUE;
+   for(int i=0,j=eye.size()-1;i<eye.size();j=i++){
+    if((px[i]>x)==(px[j]>x))continue;
+    float y=py[i]+(py[j]-py[i])*(x-px[i])/(px[j]-px[i]);
+    lo=Math.min(lo,y);
+    hi=Math.max(hi,y);
+   }
+   if(lo<hi){
+    edges[0][bin]=lo;
+    edges[1][bin]=hi;
+    first=Math.min(first,bin);
+    last=bin;
+   }
+  }
+  if(last<0)return edges;
+  for(int bin=0;bin<steps;bin++){
+   int nearest=Math.max(first,Math.min(last,bin));
+   if(nearest==bin)continue;
+   float edgeWeight=HybridPixels.clamp(1-Math.abs(nearest-bin)/5f);
+   edges[0][bin]=top+(edges[0][nearest]-top)*edgeWeight;
+   edges[1][bin]=bottom+(edges[1][nearest]-bottom)*edgeWeight;
+  }
+  return edges;
  }
 
  private void harmonizeEyeSkin(Bitmap image,float cx,float cy,float distance,float axisX,float axisY,
-                               float rx,float upperEdge,float lowerEdge)throws IOException{
-  float sampleTop=Math.max(distance*.25f,lowerEdge+distance*.15f);
-  float sampleBottom=sampleTop+distance*.13f;
+                               float rx,float upperEdge,float lowerEdge,List<PointF> eye)throws IOException{
+  float sampleTop=Math.max(distance*.28f,lowerEdge+distance*.17f);
+  float sampleBottom=sampleTop+distance*.14f;
   float extent=(float)Math.hypot(rx,sampleBottom)+2;
   int left=Math.max(0,(int)Math.floor(cx-extent)),top=Math.max(0,(int)Math.floor(cy-extent));
   int right=Math.min(image.getWidth(),(int)Math.ceil(cx+extent));
@@ -514,37 +555,58 @@ final class Engine implements AutoCloseable {
   if(w<=0||h<=0)return;
   int[] pixels=new int[w*h];
   image.getPixels(pixels,0,w,left,top,w,h);
-  float red=0,blue=0,luminance=0,samples=0;
+  float[][] cheek=new float[3][4];
   for(int y=0;y<h;y+=2){
    for(int x=0;x<w;x+=2){
     float dx=left+x+.5f-cx,dy=top+y+.5f-cy;
     float u=(dx*axisX+dy*axisY)/rx,v=-dx*axisY+dy*axisX;
-    if(Math.abs(u)>.83f||v<sampleTop||v>sampleBottom)continue;
+    if(Math.abs(u)>.91f||v<sampleTop||v>sampleBottom)continue;
     int c=pixels[y*w+x];
     float rg=HybridPixels.ch(c,16)-HybridPixels.ch(c,8);
     float bg=HybridPixels.ch(c,0)-HybridPixels.ch(c,8);
     float light=HybridPixels.lum(c);
     if(rg<17||rg>64||light<86||light>235||bg>4)continue;
-    red+=rg;
-    blue+=bg;
-    luminance+=light;
-    samples++;
+    int slice=u<-.30f?0:u>.30f?2:1;
+    float[] reference=cheek[slice];
+    reference[0]+=rg;
+    reference[1]+=bg;
+    reference[2]+=light;
+    reference[3]++;
    }
   }
-  if(samples<12)return;
-  float referenceRed=red/samples,referenceBlue=blue/samples,referenceLight=luminance/samples;
-  float lowerStart=Math.max(distance*.043f,lowerEdge+distance*.009f);
-  float upperStart=Math.max(distance*.038f,-upperEdge+distance*.010f);
-  int radius=Math.max(1,Math.min(7,Math.round(distance*.026f)));
+  float count=cheek[0][3]+cheek[1][3]+cheek[2][3];
+  if(count<12)return;
+  for(int channel=0;channel<3;channel++){
+   float fallback=(cheek[0][channel]+cheek[1][channel]+cheek[2][channel])/count;
+   for(float[] reference:cheek)reference[channel]=reference[3]>=12?reference[channel]/reference[3]:fallback;
+  }
+
+  float[][] profile=eyelidProfile(eye,cx,cy,rx,axisX,axisY,upperEdge,lowerEdge);
+  int radius=Math.max(1,Math.min(8,Math.round(distance*.030f)));
   int[] result=pixels.clone();
   for(int y=radius;y<h-radius;y++){
    check();
    for(int x=radius;x<w-radius;x++){
     float dx=left+x+.5f-cx,dy=top+y+.5f-cy;
     float u=(dx*axisX+dy*axisY)/rx,v=-dx*axisY+dy*axisX;
-    float lateral=HybridPixels.clamp((1-u*u)*2.8f);
+    if(Math.abs(u)>=1)continue;
+    float lateral=HybridPixels.clamp((1-u*u)*3.25f);
+    float position=(u+1)*(profile[0].length-1)*.5f;
+    int bin=Math.min(profile[0].length-2,(int)position);
+    float part=position-bin;
+    float upper=profile[0][bin]+(profile[0][bin+1]-profile[0][bin])*part;
+    float lower=profile[1][bin]+(profile[1][bin+1]-profile[1][bin])*part;
+    float upperStart=Math.max(distance*.019f,-upper+distance*.007f);
+    float lowerStart=Math.max(distance*.022f,lower+distance*.007f);
     float weight=lateral*HybridPixels.eyeSkinBand(v,distance,upperStart,lowerStart);
     if(weight<=0)continue;
+    float slice=2*HybridPixels.clamp((u+.60f)/1.20f);
+    int first=Math.min(1,(int)slice);
+    float fraction=slice-first;
+    float[] a=cheek[first],b=cheek[first+1];
+    float referenceRed=a[0]+(b[0]-a[0])*fraction;
+    float referenceBlue=a[1]+(b[1]-a[1])*fraction;
+    float referenceLight=a[2]+(b[2]-a[2])*fraction;
     int i=y*w+x,vertical=radius*w;
     float localLight=(2*HybridPixels.lum(pixels[i])+HybridPixels.lum(pixels[i-radius])
       +HybridPixels.lum(pixels[i+radius])+HybridPixels.lum(pixels[i-vertical])
