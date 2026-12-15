@@ -12,6 +12,7 @@ import java.nio.*;
 import java.util.*;
 
 final class Engine implements AutoCloseable {
+ private static final float MIN_SOURCE_EYE_DISTANCE=7f;
  interface Status { void show(String s); }
  final Context ctx; final OrtEnvironment env=OrtEnvironment.getEnvironment(); final Status status;
  static OrtSession cachedSr,cachedFace; static String cachedSrName=""; long srMillis,faceMillis; OrtSession sr,face; boolean detailed; final boolean restoreFaces; int photoInputCap=768; float originalWeight=.12f; volatile boolean cancelled; int faceCount=0;
@@ -51,16 +52,24 @@ final class Engine implements AutoCloseable {
   float k=Math.min(1f,1024f/Math.max(source.getWidth(),source.getHeight()));
   Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
   List<Face> found;
-  FaceDetector detector=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL).setMinFaceSize(.05f).build());
+  Face contourFace=null;
   int pw=probe.getWidth(),ph=probe.getHeight();
   try{
-   found=Tasks.await(detector.process(InputImage.fromBitmap(probe,0)),30,TimeUnit.SECONDS);
+   // Contour mode may return only the most prominent face. Find all faces with landmarks first.
+   found=detectFeatures(probe,false);
+   if(!found.isEmpty()){
+    try{
+     List<Face> contours=detectFeatures(probe,true);
+     if(!contours.isEmpty())contourFace=contours.get(0);
+    }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){
+     check();
+    }
+   }
   }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){
    if(restoreFaces)throw e;
    check();
    return;
   }finally{
-   detector.close();
    if(probe!=source)probe.recycle();
   }
   List<Face> ordered=new ArrayList<>(found);
@@ -71,8 +80,11 @@ final class Engine implements AutoCloseable {
    check();
    FaceLandmark a=f.getLandmark(FaceLandmark.LEFT_EYE),b=f.getLandmark(FaceLandmark.RIGHT_EYE);if(a==null||b==null)continue;
    PointF l=a.getPosition(),r=b.getPosition();if(l.x>r.x){PointF t=l;l=r;r=t;}
+   float sourceDistance=(float)Math.hypot(
+     (r.x-l.x)*source.getWidth()/pw,(r.y-l.y)*source.getHeight()/ph);
+   if(sourceDistance<MIN_SOURCE_EYE_DISTANCE)continue;
    float[] from={l.x*sx,l.y*sy,r.x*sx,r.y*sy};
-   if(Math.hypot(from[2]-from[0],from[3]-from[1])<8)continue;
+   int opacity=faceOpacity(sourceDistance);
    Matrix align=new Matrix();if(!align.setPolyToPoly(from,0,new float[]{192.98f,239.95f,318.90f,240.19f},0,2))continue;
    Matrix inverse=new Matrix();if(!align.invert(inverse))continue;
    if(face==null){status.show("Yüz motoru yükleniyor • %92");face=shared("face.onnx");}
@@ -82,24 +94,47 @@ final class Engine implements AutoCloseable {
     try{
      Canvas bc=new Canvas(blended);
      bc.drawBitmap(fixed,0,0,paint);
-    paint.setShader(new RadialGradient(256,285,190,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(150);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}faceCount++;
+    paint.setShader(new RadialGradient(256,285,190,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}faceCount++;
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
-   break;
   }
   status.show("Göz ve ağız dokusu korunuyor • %98");
   for(Face face:ordered){
    check();
-   preserveMouth(face,source,output,destination,sx,sy);
+   preserveMouth(face,sameFace(face,contourFace)?contourFace:null,source,output,destination,sx,sy);
    preserveEyes(face,source,output,destination,sx,sy);
   }
  }
+ private static List<Face> detectFeatures(Bitmap probe,boolean contours)throws Exception{
+  FaceDetector detector=FaceDetection.getClient(new FaceDetectorOptions.Builder()
+    .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+    .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+    .setContourMode(contours?FaceDetectorOptions.CONTOUR_MODE_ALL:FaceDetectorOptions.CONTOUR_MODE_NONE)
+    .setMinFaceSize(.04f).build());
+  try{
+   return Tasks.await(detector.process(InputImage.fromBitmap(probe,0)),30,TimeUnit.SECONDS);
+  }finally{
+   detector.close();
+  }
+ }
+
+ private static boolean sameFace(Face landmarks,Face contours){
+  if(contours==null)return false;
+  Rect a=landmarks.getBoundingBox(),b=contours.getBoundingBox();
+  return a.contains(b.centerX(),b.centerY())&&b.contains(a.centerX(),a.centerY());
+ }
+
+ static int faceOpacity(float sourceEyeDistance){
+  // Larger faces contain more existing detail. Keep a larger share of their original texture.
+  return Math.round(92+62*HybridPixels.clamp((116-sourceEyeDistance)/78));
+ }
+
  // Copy the original mouth directly into output space, bypassing the 512 px face crop.
- void preserveMouth(Face face,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy)throws IOException{
+ void preserveMouth(Face face,Face contours,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy)throws IOException{
   FaceLandmark left=face.getLandmark(FaceLandmark.MOUTH_LEFT);
   FaceLandmark right=face.getLandmark(FaceLandmark.MOUTH_RIGHT);
   FaceLandmark bottom=face.getLandmark(FaceLandmark.MOUTH_BOTTOM);
-  List<PointF> inner=Retouch.points(face,FaceContour.LOWER_LIP_TOP,sx,sy);
-  List<PointF> outer=Retouch.points(face,FaceContour.LOWER_LIP_BOTTOM,sx,sy);
+  List<PointF> inner=contours==null?Collections.emptyList():Retouch.points(contours,FaceContour.LOWER_LIP_TOP,sx,sy);
+  List<PointF> outer=contours==null?Collections.emptyList():Retouch.points(contours,FaceContour.LOWER_LIP_BOTTOM,sx,sy);
   if(left==null||right==null||bottom==null){
    softenLipContour(enhanced,inner,outer);
    return;
