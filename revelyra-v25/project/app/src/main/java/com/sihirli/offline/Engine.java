@@ -39,7 +39,7 @@ final class Engine implements AutoCloseable {
   try {for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){check();int x1=Math.max(0,x-pad),y1=Math.max(0,y-pad),x2=Math.min(w,x+tile+pad),y2=Math.min(h,y+tile+pad);Bitmap patch=Bitmap.createBitmap(small,x1,y1,x2-x1,y2-y1);Bitmap big=null;try{big=run(sr,patch,false);if(big.getWidth()!=patch.getWidth()*4||big.getHeight()!=patch.getHeight()*4)throw new IOException("Motor çıktı boyutu geçersiz");int rw=Math.min(tile,w-x),rh=Math.min(tile,h-y);c.drawBitmap(big,new Rect((x-x1)*4,(y-y1)*4,(x-x1+rw)*4,(y-y1+rh)*4),new Rect(Math.round(x*tw/(float)w),Math.round(y*th/(float)h),Math.round((x+rw)*tw/(float)w),Math.round((y+rh)*th/(float)h)),p);}finally{if(patch!=small)patch.recycle();if(big!=null)big.recycle();}done++;if(!video)status.show("Görüntü işleniyor • %"+Math.round(8+52f*done/total)+" ("+done+"/"+total+")");}
    float weight=video?.15f:0f;
    if(weight>0){p.setAlpha(Math.round(weight*255));c.drawBitmap(src,null,new Rect(0,0,tw,th),p);}
-   srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video){long fs=android.os.SystemClock.elapsedRealtime();restoreSourceDetail(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
+   srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video){long fs=android.os.SystemClock.elapsedRealtime();restoreSourceDetail(src,out);correctSkinTone(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
    return out;
   }catch(Exception|Error ex){out.recycle();throw ex;}finally{if(small!=src)small.recycle();}
  }
@@ -169,6 +169,16 @@ final class Engine implements AutoCloseable {
    bounds.width()*sx*.48f,bounds.height()*sy*.48f,dx/d,dy/d,
    Math.max(1,Math.min(3,Math.round(d/100f))),.48f,true);
  }
+ private void correctSkinTone(Bitmap source,Bitmap output)throws Exception{
+  status.show("Cilt renkleri dengeleniyor • %96");
+  float k=Math.min(1f,1024f/Math.max(source.getWidth(),source.getHeight()));
+  Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
+  try{
+   float sx=output.getWidth()/(float)probe.getWidth(),sy=output.getHeight()/(float)probe.getHeight();
+   for(Face f:detectFeatures(probe,false)){check();cleanFacialSpots(f,output,sx,sy);}
+  }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){check();}
+  finally{if(probe!=source)probe.recycle();}
+ }
  private void cleanFacialSpots(Face face,Bitmap image,float sx,float sy)throws IOException{
   FaceLandmark ea=face.getLandmark(FaceLandmark.LEFT_EYE),eb=face.getLandmark(FaceLandmark.RIGHT_EYE);
   if(ea==null||eb==null)return;
@@ -212,7 +222,7 @@ final class Engine implements AutoCloseable {
     int i=y*w+x;
     float near=(HybridPixels.lum(src[i-1])+HybridPixels.lum(src[i+1])+HybridPixels.lum(src[i-w])+HybridPixels.lum(src[i+w]))*.25f;
     float texture=cl-near;
-    float strength=mask*HybridPixels.clamp(Math.max((delta-12)/20,(redness-9)/16))*.70f;
+    float strength=mask*HybridPixels.clamp(Math.max((delta-8)/20,(redness-6)/16))*.80f;
     float lift=Math.max(0,Math.min(24,delta+texture));
     rr=cr+lift-Math.max(0,Math.min(14,redness))*.65f;
     gg=cg+lift+Math.max(0,Math.min(14,redness))*.35f;
