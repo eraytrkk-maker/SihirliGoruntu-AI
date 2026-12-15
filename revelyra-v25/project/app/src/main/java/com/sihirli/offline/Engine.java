@@ -120,10 +120,11 @@ final class Engine implements AutoCloseable {
   status.show("Göz ve ağız dokusu korunuyor • %94");
   for(Face face:ordered){
    check();
+   Face contours=sameFace(face,contourFace)?contourFace:null;
    if(!enhancedMouths.contains(face))
-    preserveMouth(face,sameFace(face,contourFace)?contourFace:null,source,output,destination,sx,sy);
+    preserveMouth(face,contours,source,output,destination,sx,sy);
    Float boost=backgroundDetail.get(face);
-   preserveEyes(face,source,output,destination,sx,sy,boost==null?0:boost);
+   preserveEyes(face,contours,source,output,destination,sx,sy,boost==null?0:boost,face==ordered.get(0));
   }
  }
  private boolean enhanceAlignedFaceCrop(Bitmap source,Matrix sourceAlign,Canvas destination,
@@ -428,7 +429,7 @@ final class Engine implements AutoCloseable {
   return tone>=55&&tone<=215&&red-green>=32&&red-blue>=28;
  }
 
- void preserveEyes(Face face,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy,float detailBoost)throws IOException{
+ void preserveEyes(Face face,Face contours,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy,float detailBoost,boolean closeSubject)throws IOException{
   FaceLandmark left=face.getLandmark(FaceLandmark.LEFT_EYE);
   FaceLandmark right=face.getLandmark(FaceLandmark.RIGHT_EYE);
   if(left==null||right==null)return;
@@ -437,6 +438,14 @@ final class Engine implements AutoCloseable {
   float dx=(r.x-l.x)*sx,dy=(r.y-l.y)*sy;
   float distance=(float)Math.hypot(dx,dy);
   if(distance<8)return;
+  float unitX=dx/distance,unitY=dy/distance;
+  float sourceDistance=(float)Math.hypot(dx*source.getWidth()/enhanced.getWidth(),
+    dy*source.getHeight()/enhanced.getHeight());
+  if(closeSubject&&sourceDistance>=76f){
+   preserveCloseEye(source,output,contours,FaceContour.LEFT_EYE,l.x*sx,l.y*sy,distance,unitX,unitY,sx,sy);
+   preserveCloseEye(source,output,contours,FaceContour.RIGHT_EYE,r.x*sx,r.y*sy,distance,unitX,unitY,sx,sy);
+   return;
+  }
   float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
   // Keep the iris close to the source and gradually blend the eyelids into the restored face.
   float rx=distance*.25f,ry=distance*.15f;
@@ -454,6 +463,31 @@ final class Engine implements AutoCloseable {
   blendOriginalFeature(source,output,r.x*sx,r.y*sy,rx,ry,angle,colors,stops);
   if(detailBoost>.05f)
    sharpenDistantEyes(enhanced,(l.x+r.x)*sx*.5f,(l.y+r.y)*sy*.5f,distance,axisX,axisY,detailBoost);
+ }
+
+ private void preserveCloseEye(Bitmap source,Canvas output,Face contours,int type,float cx,float cy,
+                               float distance,float axisX,float axisY,float sx,float sy){
+  float rx=distance*.34f,ry=distance*.22f;
+  List<PointF> eye=contours==null?Collections.emptyList():Retouch.points(contours,type,sx,sy);
+  if(eye.size()>=6){
+   float lowX=0,highX=0,lowY=0,highY=0;
+   for(PointF point:eye){
+    float dx=point.x-cx,dy=point.y-cy;
+    float x=dx*axisX+dy*axisY,y=-dx*axisY+dy*axisX;
+    lowX=Math.min(lowX,x);highX=Math.max(highX,x);
+    lowY=Math.min(lowY,y);highY=Math.max(highY,y);
+   }
+   if(highX-lowX>=distance*.20f&&highX-lowX<=distance*.64f){
+    float offsetX=(lowX+highX)*.5f,offsetY=(lowY+highY)*.5f-distance*.016f;
+    cx+=axisX*offsetX-axisY*offsetY;
+    cy+=axisY*offsetX+axisX*offsetY;
+    rx=Math.min(distance*.40f,(highX-lowX)*.5f+distance*.095f);
+    ry=Math.min(distance*.29f,Math.max(ry,(highY-lowY)*.5f+distance*.145f));
+   }
+  }
+  float angle=(float)Math.toDegrees(Math.atan2(axisY,axisX));
+  blendOriginalFeature(source,output,cx,cy,rx,ry,angle,
+    new int[]{0xffffffff,0xffffffff,0xe8ffffff,0x00ffffff},new float[]{0,.58f,.77f,1});
  }
 
  private void sharpenDistantEyes(Bitmap image,float cx,float cy,float distance,float axisX,float axisY,float boost)throws IOException{
