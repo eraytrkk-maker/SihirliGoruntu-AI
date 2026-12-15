@@ -175,7 +175,7 @@ final class Engine implements AutoCloseable {
   Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
   try{
    float sx=output.getWidth()/(float)probe.getWidth(),sy=output.getHeight()/(float)probe.getHeight();
-   for(Face f:detectFeatures(probe,false)){check();cleanFacialSpots(f,output,sx,sy);}
+   for(Face f:detectFeatures(probe,false)){check();cleanFacialSpots(f,output,sx,sy);cleanFacialSpots(f,output,sx,sy);}
   }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){check();}
   finally{if(probe!=source)probe.recycle();}
  }
@@ -195,7 +195,7 @@ final class Engine implements AutoCloseable {
   if(w<8||h<8)return;
   int[] src=new int[w*h];image.getPixels(src,0,w,left,top,w,h);
   int[] row=new int[w];
-  int radius=Math.max(2,Math.min(24,Math.round(d*.045f)));
+  int radius=Math.max(2,Math.min(36,Math.round(d*.065f)));
   int[] offsets={-2,-1,0,1,2};
   for(int y=2*radius;y<h-2*radius;y++){
    check();System.arraycopy(src,y*w,row,0,w);
@@ -218,15 +218,12 @@ final class Engine implements AutoCloseable {
     rr/=n;gg/=n;bb/=n;
     float delta=.299f*(rr-cr)+.587f*(gg-cg)+.114f*(bb-cb);
     float redness=(cr-cg)-(rr-gg);
-    // Only correct isolated spots, not broad facial shading.
     int i=y*w+x;
     float near=(HybridPixels.lum(src[i-1])+HybridPixels.lum(src[i+1])+HybridPixels.lum(src[i-w])+HybridPixels.lum(src[i+w]))*.25f;
-    float texture=cl-near;
-    float strength=mask*HybridPixels.clamp(Math.max((delta-3)/12,(redness-2)/9))*.95f;
-    float lift=Math.max(0,Math.min(40,delta+texture));
-    rr=cr+lift-Math.max(0,Math.min(25,redness))*.65f;
-    gg=cg+lift+Math.max(0,Math.min(25,redness))*.35f;
-    bb=cb+lift;
+    float texture=Math.max(-4f,Math.min(4f,cl-near));
+    // Replace blemish-scale contrast in skin only; retain a bounded fine texture.
+    float strength=mask*(.22f+.73f*HybridPixels.clamp(Math.max((Math.abs(delta)-3)/15,(Math.abs(redness)-2)/10)));
+    rr+=texture;gg+=texture;bb+=texture;
     if(strength<=0)continue;
     row[x]=0xff000000|(Math.max(0,Math.min(255,Math.round(cr+(rr-cr)*strength)))<<16)|(Math.max(0,Math.min(255,Math.round(cg+(gg-cg)*strength)))<<8)|Math.max(0,Math.min(255,Math.round(cb+(bb-cb)*strength)));
    }
