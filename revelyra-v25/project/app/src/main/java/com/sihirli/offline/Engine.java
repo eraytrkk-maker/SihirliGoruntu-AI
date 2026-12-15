@@ -85,9 +85,21 @@ final class Engine implements AutoCloseable {
  Bitmap natural(Bitmap src)throws Exception {
   check();
   status.show("Yüzler ve cilt inceleniyor • %35");
-  Bitmap out=src.copy(Bitmap.Config.ARGB_8888,true);
+  int w=src.getWidth(),h=src.getHeight();
+  float zoom=Math.max(1f,Math.min(2f,2400f/Math.max(w,h)));
+  Bitmap out=Bitmap.createBitmap(Math.round(w*zoom),Math.round(h*zoom),Bitmap.Config.ARGB_8888);
+  new Canvas(out).drawBitmap(src,null,new Rect(0,0,out.getWidth(),out.getHeight()),new Paint(Paint.FILTER_BITMAP_FLAG));
   if(out==null)throw new IOException("Fotoğraf hazırlanamadı");
-  try{correctSkinTone(src,out,true);return out;}
+  try{
+   try{restore(src,out);}
+   catch(Exception error){
+    check();
+    android.util.Log.w("Revelyra","Face model fallback",error);
+    correctSkinTone(src,out,true);
+    status.show("Yerel yüz temizliği uygulandı");
+   }
+   return out;
+  }
   catch(Exception|Error e){out.recycle();throw e;}
  }
  void restore(Bitmap source,Bitmap output)throws Exception {
@@ -95,19 +107,11 @@ final class Engine implements AutoCloseable {
   float k=Math.min(1f,1440f/Math.max(source.getWidth(),source.getHeight()));
   Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
   List<Face> found;
-  Face contourFace=null;
+  
   int pw=probe.getWidth(),ph=probe.getHeight();
   try{
    // Contour mode may return only the most prominent face. Find all faces with landmarks first.
    found=detectFeatures(probe,false);
-   if(!found.isEmpty()){
-    try{
-     List<Face> contours=detectFeatures(probe,true);
-     if(!contours.isEmpty())contourFace=contours.get(0);
-    }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){
-     check();
-    }
-   }
   }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){
    if(restoreFaces)throw e;
    check();
@@ -130,7 +134,7 @@ final class Engine implements AutoCloseable {
    PointF l=a.getPosition(),r=b.getPosition();if(l.x>r.x){PointF t=l;l=r;r=t;}
    float sourceDistance=(float)Math.hypot(
      (r.x-l.x)*source.getWidth()/pw,(r.y-l.y)*source.getHeight()/ph);
-   if(sourceDistance<MIN_SOURCE_EYE_DISTANCE)continue;
+   if(sourceDistance<14f||Math.abs(f.getHeadEulerAngleY())>50f)continue;
    float[] from={l.x*sx,l.y*sy,r.x*sx,r.y*sy};
    Rect bounds=f.getBoundingBox();
    float relativeSize=(float)Math.sqrt((float)bounds.width()*bounds.height()/largestArea);
@@ -139,7 +143,10 @@ final class Engine implements AutoCloseable {
    boolean singleFaceCrop=foreground&&ordered.size()==1&&sourceDistance>=36f&&sourceDistance<88f;
    float boost=facePipelineBoost(sourceDistance,relativeSize,groupForeground);
    boolean useBsr=boost>.15f;
-   int opacity=faceOpacity(sourceDistance,boost);
+   float confidence=HybridPixels.clamp((sourceDistance-12f)/18f);
+   float pose=HybridPixels.clamp((50f-Math.abs(f.getHeadEulerAngleY()))/22f);
+   int opacity=Math.round((145f+51f*HybridPixels.clamp((115f-sourceDistance)/70f))*confidence*pose);
+   if(opacity<45)continue;
    Matrix align=new Matrix();if(!align.setPolyToPoly(from,0,new float[]{192.98f,239.95f,318.90f,240.19f},0,2))continue;
    Matrix inverse=new Matrix();if(!align.invert(inverse))continue;
    if(face==null){status.show("Yüz motoru yükleniyor • %72");face=shared("face.onnx");}
@@ -152,7 +159,7 @@ final class Engine implements AutoCloseable {
     try{
      Canvas bc=new Canvas(blended);
      bc.drawBitmap(fixed,0,0,paint);
-     retainDistantTexture(crop,blended,1f);
+     retainDistantTexture(crop,blended,.32f);
     paint.setShader(new RadialGradient(256,285,190+25*boost,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(singleFaceCrop&&detailedCrop?Math.min(190,opacity+20):opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
     if(detailedCrop&&!foreground&&retainDistantMouth(f,crop,inverse,output,destination,sx,sy,boost))
      enhancedMouths.add(f);
@@ -160,25 +167,11 @@ final class Engine implements AutoCloseable {
     faceCount++;
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
   }
-  status.show("Göz ve ağız dokusu korunuyor • %94");
-  boolean closePortrait=true;
-  for(int i=1;i<ordered.size();i++){
-   Rect other=ordered.get(i).getBoundingBox();
-   if(other.width()>=pw*.095f&&other.height()>=ph*.065f){
-    closePortrait=false;
-    break;
-   }
-  }
-  for(Face face:ordered){
+  status.show("Cilt ve yüz ayrıntıları dengeleniyor • %94");
+  for(Face f:ordered){
    check();
-   Face contours=sameFace(face,contourFace)?contourFace:null;
-   if(!enhancedMouths.contains(face))
-    preserveMouth(face,contours,source,output,destination,sx,sy);
-   if(restoreFaces&&backgroundDetail.containsKey(face)){
-    // Keep the restored eyes in the same continuous face layer; never paste source eye ovals.
-    // Disable cosmetic smoothing in the main enhancement path.
-    sharpenRestoredFace(face,output,sx,sy);
-   }
+   if(!backgroundDetail.containsKey(f))sharpenRestoredFace(f,output,sx,sy);
+   cleanFacialSpots(f,output,sx,sy);
   }
  }
  private void sharpenRestoredFace(Face face,Bitmap image,float sx,float sy)throws IOException{
