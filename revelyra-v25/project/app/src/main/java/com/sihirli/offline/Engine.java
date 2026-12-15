@@ -175,7 +175,15 @@ final class Engine implements AutoCloseable {
     rr/=n;gg/=n;bb/=n;
     float delta=.299f*(rr-cr)+.587f*(gg-cg)+.114f*(bb-cb);
     float redness=(cr-cg)-(rr-gg);
-    float strength=mask*HybridPixels.clamp(Math.max((delta-5)/17,(redness-4)/14))*.88f;
+    // Only correct isolated spots, not broad facial shading.
+    int i=y*w+x;
+    float near=(HybridPixels.lum(src[i-1])+HybridPixels.lum(src[i+1])+HybridPixels.lum(src[i-w])+HybridPixels.lum(src[i+w]))*.25f;
+    float texture=cl-near;
+    float strength=mask*HybridPixels.clamp(Math.max((delta-12)/20,(redness-9)/16))*.70f;
+    float lift=Math.max(0,Math.min(24,delta+texture));
+    rr=cr+lift-Math.max(0,Math.min(14,redness))*.65f;
+    gg=cg+lift+Math.max(0,Math.min(14,redness))*.35f;
+    bb=cb+lift;
     if(strength<=0)continue;
     row[x]=0xff000000|(Math.max(0,Math.min(255,Math.round(cr+(rr-cr)*strength)))<<16)|(Math.max(0,Math.min(255,Math.round(cg+(gg-cg)*strength)))<<8)|Math.max(0,Math.min(255,Math.round(cb+(bb-cb)*strength)));
    }
@@ -546,7 +554,7 @@ final class Engine implements AutoCloseable {
   }
   float angle=(float)Math.toDegrees(Math.atan2(axisY,axisX));
   blendOriginalFeature(source,output,cx,cy,rx,ry,angle,
-    new int[]{0xffffffff,0xe8ffffff,0x38ffffff,0x00ffffff},new float[]{0,.30f,.48f,1});
+    new int[]{0xffffffff,0xffffffff,0xe8ffffff,0x00ffffff},new float[]{0,.58f,.77f,1});
   harmonizeEyeSkin(enhanced,cx,cy,distance,axisX,axisY,rx,upperEdge,lowerEdge,eye);
  }
 
