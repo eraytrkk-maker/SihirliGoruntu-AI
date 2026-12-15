@@ -201,20 +201,20 @@ final class Engine implements AutoCloseable {
    check();System.arraycopy(src,y*w,row,0,w);
    for(int x=2*radius;x<w-2*radius;x++){
     float px=left+x-cx,py=top+y-cy,u=(px*ax+py*ay)/d,v=(-px*ay+py*ax)/d;
-    float cheek=HybridPixels.clamp((1-(float)Math.pow((Math.abs(u)-.56f)/.29f,2)-(float)Math.pow((v-.46f)/.28f,2))*3);
-    float forehead=HybridPixels.clamp((1-u*u/.48f-(v+.48f)*(v+.48f)/.075f)*3);
+    float cheek=HybridPixels.clamp((1-(float)Math.pow((Math.abs(u)-.52f)/.40f,2)-(float)Math.pow((v-.46f)/.37f,2))*3);
+    float forehead=HybridPixels.clamp((1-u*u/.48f-(v+.52f)*(v+.52f)/.16f)*3);
     float mask=Math.max(cheek,forehead);if(mask<=0)continue;
     int c=src[y*w+x];float cr=HybridPixels.ch(c,16),cg=HybridPixels.ch(c,8),cb=HybridPixels.ch(c,0),cl=HybridPixels.lum(c);
-    if(cr-cb<5||cr-cg<2||cl<55)continue;
+    if(cr-cb<0||cr-cg<0||cl<48)continue;
     float rr=0,gg=0,bb=0,n=0;
     for(int j:offsets)for(int k:offsets){
      if(Math.max(Math.abs(j),Math.abs(k))!=2)continue;
      int q=src[(y+j*radius)*w+x+k*radius];
      float r=HybridPixels.ch(q,16),g=HybridPixels.ch(q,8),bl=HybridPixels.ch(q,0);
-     if(r-bl<8||r-g<3||Math.abs(HybridPixels.lum(q)-cl)>48)continue;
+     if(r-bl<0||r-g<0||Math.abs(HybridPixels.lum(q)-cl)>65)continue;
      rr+=r;gg+=g;bb+=bl;n++;
     }
-    if(n<8)continue;
+    if(n<5)continue;
     rr/=n;gg/=n;bb/=n;
     float delta=.299f*(rr-cr)+.587f*(gg-cg)+.114f*(bb-cb);
     float redness=(cr-cg)-(rr-gg);
@@ -222,10 +222,10 @@ final class Engine implements AutoCloseable {
     int i=y*w+x;
     float near=(HybridPixels.lum(src[i-1])+HybridPixels.lum(src[i+1])+HybridPixels.lum(src[i-w])+HybridPixels.lum(src[i+w]))*.25f;
     float texture=cl-near;
-    float strength=mask*HybridPixels.clamp(Math.max((delta-8)/20,(redness-6)/16))*.80f;
-    float lift=Math.max(0,Math.min(24,delta+texture));
-    rr=cr+lift-Math.max(0,Math.min(14,redness))*.65f;
-    gg=cg+lift+Math.max(0,Math.min(14,redness))*.35f;
+    float strength=mask*HybridPixels.clamp(Math.max((delta-3)/12,(redness-2)/9))*.95f;
+    float lift=Math.max(0,Math.min(40,delta+texture));
+    rr=cr+lift-Math.max(0,Math.min(25,redness))*.65f;
+    gg=cg+lift+Math.max(0,Math.min(25,redness))*.35f;
     bb=cb+lift;
     if(strength<=0)continue;
     row[x]=0xff000000|(Math.max(0,Math.min(255,Math.round(cr+(rr-cr)*strength)))<<16)|(Math.max(0,Math.min(255,Math.round(cg+(gg-cg)*strength)))<<8)|Math.max(0,Math.min(255,Math.round(cb+(bb-cb)*strength)));
