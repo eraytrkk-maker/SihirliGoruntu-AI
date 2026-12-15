@@ -442,8 +442,8 @@ final class Engine implements AutoCloseable {
   float sourceDistance=(float)Math.hypot(dx*source.getWidth()/enhanced.getWidth(),
     dy*source.getHeight()/enhanced.getHeight());
   if(singlePortrait&&sourceDistance>=76f){
-   preserveCloseEye(source,output,contours,FaceContour.LEFT_EYE,l.x*sx,l.y*sy,distance,unitX,unitY,sx,sy);
-   preserveCloseEye(source,output,contours,FaceContour.RIGHT_EYE,r.x*sx,r.y*sy,distance,unitX,unitY,sx,sy);
+   preserveCloseEye(source,enhanced,output,contours,FaceContour.LEFT_EYE,l.x*sx,l.y*sy,distance,unitX,unitY,sx,sy);
+   preserveCloseEye(source,enhanced,output,contours,FaceContour.RIGHT_EYE,r.x*sx,r.y*sy,distance,unitX,unitY,sx,sy);
    return;
   }
   float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
@@ -465,9 +465,10 @@ final class Engine implements AutoCloseable {
    sharpenDistantEyes(enhanced,(l.x+r.x)*sx*.5f,(l.y+r.y)*sy*.5f,distance,axisX,axisY,detailBoost);
  }
 
- private void preserveCloseEye(Bitmap source,Canvas output,Face contours,int type,float cx,float cy,
-                               float distance,float axisX,float axisY,float sx,float sy){
+ private void preserveCloseEye(Bitmap source,Bitmap enhanced,Canvas output,Face contours,int type,float cx,float cy,
+                               float distance,float axisX,float axisY,float sx,float sy)throws IOException{
   float rx=distance*.34f,ry=distance*.22f;
+  float upperEdge=-distance*.047f,lowerEdge=distance*.052f;
   List<PointF> eye=contours==null?Collections.emptyList():Retouch.points(contours,type,sx,sy);
   if(eye.size()>=6){
    float lowX=0,highX=0,lowY=0,highY=0;
@@ -481,6 +482,8 @@ final class Engine implements AutoCloseable {
     float offsetX=(lowX+highX)*.5f,offsetY=(lowY+highY)*.5f-distance*.016f;
     cx+=axisX*offsetX-axisY*offsetY;
     cy+=axisY*offsetX+axisX*offsetY;
+    upperEdge=lowY-offsetY;
+    lowerEdge=highY-offsetY;
     rx=Math.min(distance*.40f,(highX-lowX)*.5f+distance*.095f);
     ry=Math.min(distance*.29f,Math.max(ry,(highY-lowY)*.5f+distance*.145f));
    }
@@ -488,6 +491,54 @@ final class Engine implements AutoCloseable {
   float angle=(float)Math.toDegrees(Math.atan2(axisY,axisX));
   blendOriginalFeature(source,output,cx,cy,rx,ry,angle,
     new int[]{0xffffffff,0xffffffff,0xe8ffffff,0x00ffffff},new float[]{0,.58f,.77f,1});
+  harmonizeEyeSkin(enhanced,cx,cy,distance,axisX,axisY,rx,upperEdge,lowerEdge);
+ }
+
+ private void harmonizeEyeSkin(Bitmap image,float cx,float cy,float distance,float axisX,float axisY,
+                               float rx,float upperEdge,float lowerEdge)throws IOException{
+  float sampleTop=Math.max(distance*.22f,lowerEdge+distance*.13f);
+  float sampleBottom=sampleTop+distance*.12f;
+  float extent=(float)Math.hypot(rx,sampleBottom)+2;
+  int left=Math.max(0,(int)Math.floor(cx-extent)),top=Math.max(0,(int)Math.floor(cy-extent));
+  int right=Math.min(image.getWidth(),(int)Math.ceil(cx+extent));
+  int bottom=Math.min(image.getHeight(),(int)Math.ceil(cy+extent));
+  int w=right-left,h=bottom-top;
+  if(w<=0||h<=0)return;
+  int[] pixels=new int[w*h];
+  image.getPixels(pixels,0,w,left,top,w,h);
+  float red=0,blue=0,samples=0;
+  for(int y=0;y<h;y+=2){
+   for(int x=0;x<w;x+=2){
+    float dx=left+x+.5f-cx,dy=top+y+.5f-cy;
+    float u=(dx*axisX+dy*axisY)/rx,v=-dx*axisY+dy*axisX;
+    if(Math.abs(u)>.83f||v<sampleTop||v>sampleBottom)continue;
+    int c=pixels[y*w+x];
+    float rg=HybridPixels.ch(c,16)-HybridPixels.ch(c,8);
+    float bg=HybridPixels.ch(c,0)-HybridPixels.ch(c,8);
+    float light=HybridPixels.lum(c);
+    if(rg<17||rg>64||light<86||light>235||bg>4)continue;
+    red+=rg;
+    blue+=bg;
+    samples++;
+   }
+  }
+  if(samples<12)return;
+  float referenceRed=red/samples,referenceBlue=blue/samples;
+  float lowerStart=Math.max(distance*.045f,lowerEdge+distance*.012f);
+  float upperStart=Math.max(distance*.038f,-upperEdge+distance*.010f);
+  for(int y=0;y<h;y++){
+   check();
+   for(int x=0;x<w;x++){
+    float dx=left+x+.5f-cx,dy=top+y+.5f-cy;
+    float u=(dx*axisX+dy*axisY)/rx,v=-dx*axisY+dy*axisX;
+    float lateral=HybridPixels.clamp((1-u*u)*2.8f);
+    float weight=lateral*HybridPixels.eyeSkinBand(v,distance,upperStart,lowerStart);
+    if(weight<=0)continue;
+    int i=y*w+x;
+    pixels[i]=HybridPixels.matchEyeSkin(pixels[i],referenceRed,referenceBlue,weight);
+   }
+  }
+  image.setPixels(pixels,0,w,left,top,w,h);
  }
 
  private void sharpenDistantEyes(Bitmap image,float cx,float cy,float distance,float axisX,float axisY,float boost)throws IOException{

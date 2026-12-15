@@ -166,6 +166,26 @@ final class HybridPixels {
   return changed;
  }
 
+ static float eyeSkinBand(float dy,float distance,float upperStart,float lowerStart){
+  float start=dy>=0?lowerStart:upperStart;
+  float width=distance*(dy>=0?.18f:.115f);
+  float position=(Math.abs(dy)-start)/width;
+  return clamp(position*5)*clamp((1-position)*3.4f);
+ }
+
+ static int matchEyeSkin(int color,float referenceRed,float referenceBlue,float weight){
+  float r=ch(color,16),g=ch(color,8),b=ch(color,0),light=lum(color);
+  float rg=r-g,bg=b-g;
+  float skin=clamp((rg-10)/13)*clamp((light-58)/26)*clamp((241-light)/18)*clamp((r-b-9)/12);
+  float blueExcess=Math.max(0,Math.min(18,bg-referenceBlue-.5f));
+  if(blueExcess<=0||skin<=0||weight<=0)return color;
+  float amount=weight*skin;
+  float db=-blueExcess*.92f*amount;
+  float dr=Math.max(-8,Math.min(8,referenceRed-rg))*.48f*amount;
+  float dg=-.299f*dr-.114f*db;
+  return rgb(r+dr+dg,g+dg,b+db+dg);
+ }
+
  static float detailSignal(int center,int left,int right,int top,int bottom){
   return lum(center)-(lum(left)+lum(right)+lum(top)+lum(bottom))*.25f;
  }
