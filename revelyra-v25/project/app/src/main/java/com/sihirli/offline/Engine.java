@@ -199,7 +199,7 @@ final class Engine implements AutoCloseable {
   Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
   try{
    float sx=output.getWidth()/(float)probe.getWidth(),sy=output.getHeight()/(float)probe.getHeight();
-   for(Face f:detectFeatures(probe,false)){check();if(quick)sharpenRestoredFace(f,output,sx,sy);cleanFacialSpots(f,output,sx,sy);}
+   for(Face f:detectFeatures(probe,false,quick)){check();if(quick)sharpenRestoredFace(f,output,sx,sy);cleanFacialSpots(f,output,sx,sy);}
   }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){check();}
   finally{if(probe!=source)probe.recycle();}
  }
@@ -225,7 +225,8 @@ final class Engine implements AutoCloseable {
    check();System.arraycopy(src,y*w,row,0,w);
    for(int x=2*radius;x<w-2*radius;x++){
     float px=left+x-cx,py=top+y-cy,u=(px*ax+py*ay)/d,v=(-px*ay+py*ax)/d;
-    float cheek=HybridPixels.clamp((1-(float)Math.pow((Math.abs(u)-.52f)/.40f,2)-(float)Math.pow((v-.46f)/.37f,2))*3);
+    float cu=(Math.abs(u)-.52f)/.40f,cv=(v-.46f)/.37f;
+    float cheek=HybridPixels.clamp((1-cu*cu-cv*cv)*3);
     float forehead=HybridPixels.clamp((1-u*u/.48f-(v+.52f)*(v+.52f)/.16f)*3);
     float chin=HybridPixels.clamp((1-u*u/.17f-(v-1.08f)*(v-1.08f)/.028f)*3);
     float mask=Math.max(chin,Math.max(cheek,forehead));
@@ -320,8 +321,11 @@ final class Engine implements AutoCloseable {
  }
 
  private static List<Face> detectFeatures(Bitmap probe,boolean contours)throws Exception{
+  return detectFeatures(probe,contours,false);
+ }
+ private static List<Face> detectFeatures(Bitmap probe,boolean contours,boolean quick)throws Exception{
   FaceDetector detector=FaceDetection.getClient(new FaceDetectorOptions.Builder()
-    .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
+    .setPerformanceMode(quick?FaceDetectorOptions.PERFORMANCE_MODE_FAST:FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
     .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
     .setContourMode(contours?FaceDetectorOptions.CONTOUR_MODE_ALL:FaceDetectorOptions.CONTOUR_MODE_NONE)
     .setMinFaceSize(.04f).build());
