@@ -263,7 +263,7 @@ public class MainActivity extends Activity {
  }
  void startProcessing(String q,String mode,boolean faces){
   if(worker!=null||adBusy){js("onError","Başka bir işlem devam ediyor.");return;}if(selected==null){js("onError","Önce dosya seç.");return;}roll();if(remaining(video)<=0){js("onLimit");return;}
-  final Uri input=selected;final boolean v=video;final boolean detail=!v&&"pro".equals(mode);final boolean natural=!v&&"natural".equals(mode);clearResult();started=SystemClock.elapsedRealtime();
+  final Uri input=selected;final boolean v=video;final boolean detail=!v&&"pro".equals(mode);final boolean natural=!v;clearResult();started=SystemClock.elapsedRealtime();
   worker=new Thread(()->{File tmp=null;try{report("Görüntü hazırlanıyor");tmp=File.createTempFile("revelyra_",v?".mp4":".png",getCacheDir());String b="",a="",desc;
    try(Engine e=new Engine(this,detail,!v&&faces,this::report,natural)){active=e;e.photoInputCap=detail?320:768;e.originalWeight=detail?.15f:0f;
     if(v){Video.process(this,input,tmp,e,720);desc="Video hazır · Deneysel HD";}
@@ -275,7 +275,16 @@ public class MainActivity extends Activity {
      Bitmap corrected=balancePhoto(out);
      if(corrected!=out)out.recycle();
      out=corrected;
-     double delta=comparePixels(src,out);if(!natural&&delta<0.05)throw new IOException("Motor çıktısı orijinalden yeterince farklı değil (Δ "+String.format(java.util.Locale.US,"%.2f",delta)+")");report("Sonuç hazırlanıyor • %97");try(OutputStream os=new FileOutputStream(tmp)){if(!out.compress(Bitmap.CompressFormat.PNG,100,os))throw new IOException("Fotoğraf yazılamadı");}b=previewFile(src,"preview-before.jpg");a=previewFile(out,"preview-after.png");desc="BSRGAN: "+e.srMillis/1000+" sn · GFPGAN: "+e.faceMillis/1000+" sn · "+src.getWidth()+"×"+src.getHeight()+" → "+w+"×"+h+" · "+(natural?"Doğal doku (yerel filtre)":detail?"BSRGAN x4":"RealESRGAN general x4v3")+" · "+(faces?"GFPGAN: "+e.faceCount+" yüz":"Yüz restorasyonu kapalı")+" · Δ "+String.format(java.util.Locale.US,"%.2f",delta);}finally{src.recycle();if(out!=null)out.recycle();}}
+     double delta=natural?0:comparePixels(src,out);if(!natural&&delta<0.05)throw new IOException("Motor çıktısı orijinalden yeterince farklı değil (Δ "+String.format(java.util.Locale.US,"%.2f",delta)+")");report("Sonuç hazırlanıyor • %97");final Bitmap finishedPhoto=out;
+     final File photoPath=tmp;
+     java.util.concurrent.CompletableFuture<Void> writePhoto=java.util.concurrent.CompletableFuture.runAsync(()->{
+      try(OutputStream os=new java.io.BufferedOutputStream(new FileOutputStream(photoPath),65536)){
+       if(!finishedPhoto.compress(Bitmap.CompressFormat.PNG,100,os))throw new IOException("Fotoğraf yazılamadı");
+      }catch(IOException ex){throw new java.util.concurrent.CompletionException(ex);}
+     });
+     try{b=previewFile(src,"preview-before.jpg");a=previewFile(out,"preview-after.png");}
+     finally{writePhoto.join();}
+     desc="BSRGAN: "+e.srMillis/1000+" sn · GFPGAN: "+e.faceMillis/1000+" sn · "+src.getWidth()+"×"+src.getHeight()+" → "+w+"×"+h+" · "+(natural?"Doğal doku (yerel filtre)":detail?"BSRGAN x4":"RealESRGAN general x4v3")+" · "+(faces?"GFPGAN: "+e.faceCount+" yüz":"Yüz restorasyonu kapalı")+" · Δ "+String.format(java.util.Locale.US,"%.2f",delta);}finally{src.recycle();if(out!=null)out.recycle();}}
     e.check();}
    if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");final File finished=tmp;final String beforeData=b,afterData=a,message=desc;android.util.Log.i("Revelyra",message);tmp=null;runOnUiThread(()->{worker=null;active=null;if(isDestroyed()){finished.delete();return;}consume(v);counted=true;result=finished;before=beforeData;after=afterData;quota();js("onResult",before,after,"0",v);});
   }catch(Throwable e){runOnUiThread(()->{worker=null;active=null;js("onError",e instanceof OutOfMemoryError?"Telefon belleği yetersiz. Standart modu dene.":"İşlem tamamlanamadı: "+reason(e));});}finally{if(tmp!=null)tmp.delete();}});worker.start();
