@@ -96,7 +96,9 @@ final class Engine implements AutoCloseable {
    Matrix inverse=new Matrix();if(!align.invert(inverse))continue;
    if(face==null){status.show("Yüz motoru yükleniyor • %92");face=shared("face.onnx");}
    Bitmap crop=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888),fixed=null;
-   try{Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Canvas cc=new Canvas(crop);cc.drawColor(Color.GRAY);Matrix sourceAlign=new Matrix();sourceAlign.setScale(output.getWidth()/(float)source.getWidth(),output.getHeight()/(float)source.getHeight());sourceAlign.postConcat(align);cc.drawBitmap(source,sourceAlign,paint);status.show("GFPGAN yüz restorasyonu • "+(faceCount+1));fixed=run(face,crop,true);check();if(fixed.getWidth()!=512||fixed.getHeight()!=512)throw new IOException("GFPGAN çıktı boyutu geçersiz");
+   try{Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Canvas cc=new Canvas(crop);cc.drawColor(Color.GRAY);Matrix sourceAlign=new Matrix();sourceAlign.setScale(output.getWidth()/(float)source.getWidth(),output.getHeight()/(float)source.getHeight());sourceAlign.postConcat(align);cc.drawBitmap(source,sourceAlign,paint);
+    if(sr!=null&&boost>.22f)enhanceDistantFaceCrop(source,sourceAlign,cc,sourceDistance,boost);
+    status.show("GFPGAN yüz restorasyonu • "+(faceCount+1));fixed=run(face,crop,true);check();if(fixed.getWidth()!=512||fixed.getHeight()!=512)throw new IOException("GFPGAN çıktı boyutu geçersiz");
     Bitmap blended=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);
     try{
      Canvas bc=new Canvas(blended);
@@ -114,6 +116,31 @@ final class Engine implements AutoCloseable {
    preserveEyes(face,source,output,destination,sx,sy,boost==null?0:boost);
   }
  }
+ private void enhanceDistantFaceCrop(Bitmap source,Matrix sourceAlign,Canvas destination,float eyeDistance,float boost)throws Exception{
+  // Process the original face crop at its own resolution before feeding it to the face model.
+  int edge=Math.max(48,Math.min(192,Math.round(eyeDistance*4.1f)));
+  Bitmap input=Bitmap.createBitmap(edge,edge,Bitmap.Config.ARGB_8888);
+  Bitmap detail=null;
+  try {
+   Canvas crop=new Canvas(input);
+   crop.drawColor(Color.GRAY);
+   Matrix align=new Matrix(sourceAlign);
+   align.postScale(edge/512f,edge/512f);
+   Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+   crop.drawBitmap(source,align,paint);
+   status.show("Uzaktaki yüz ayrıntıları işleniyor");
+   detail=run(sr,input,false);
+   paint.setAlpha(Math.round(150+85*boost));
+   destination.drawBitmap(detail,null,new Rect(0,0,512,512),paint);
+  } catch(OrtException|IOException error){
+   check();
+   android.util.Log.w("Revelyra","Local face upscale unavailable",error);
+  } finally {
+   input.recycle();
+   if(detail!=null)detail.recycle();
+  }
+ }
+
  private static List<Face> detectFeatures(Bitmap probe,boolean contours)throws Exception{
   FaceDetector detector=FaceDetection.getClient(new FaceDetectorOptions.Builder()
     .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)

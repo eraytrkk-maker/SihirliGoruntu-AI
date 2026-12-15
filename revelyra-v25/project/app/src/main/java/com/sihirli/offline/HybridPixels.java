@@ -24,12 +24,17 @@ final class HybridPixels {
    int distance=upperReach+1;
    for(int y=height-1;y>=0;y--){
     int i=y*width+x;
-    float tone=enamelWeight(pixels[i]),coverage=(mask[i]>>>24)/255f;
+    int pixel=pixels[i],rgba=mask[i];
+    float tone=enamelWeight(pixel);
+    float coverage=(rgba>>>24)/255f*ch(rgba,16)/255f;
+    float search=(rgba>>>24)/255f*(1-ch(rgba,16)/255f);
+    float light=lum(pixel),red=ch(pixel,16)-ch(pixel,8);
+    float extra=search*clamp((light-124)/43)*clamp((30-red)/12)*clamp((tone-.62f)/.25f);
     if(coverage>.58f&&tone>.55f)distance=0;
     else if(tone<.65f)distance=upperReach+1;
     else distance=Math.min(upperReach+1,distance+1);
     float spill=.66f*clamp((upperReach+1-distance)/(float)(upperReach+1));
-    enamel[i]=tone*Math.max(coverage,spill);
+    enamel[i]=tone*Math.max(coverage,Math.max(spill,extra*.92f));
    }
   }
   int radius=Math.max(1,Math.min(2,width/95));
@@ -50,7 +55,7 @@ final class HybridPixels {
     float r=ch(c,16),g=ch(c,8),b=ch(c,0),light=lum(c);
     float yellow=.91f*Math.max(0,Math.min(56,(r+g)*.5f-b-2))*amount;
     float pink=.42f*Math.max(0,Math.min(18,r-g-2))*amount;
-    float lift=Math.min(20,Math.max(0,236-light)*.22f)*amount;
+    float lift=Math.min(29,Math.max(0,244-light)*.37f)*amount;
     int white=rgb(r-yellow*.114f-pink*.701f+lift,
       g-yellow*.114f+pink*.299f+lift,
       b+yellow*.886f+pink*.299f+lift);
