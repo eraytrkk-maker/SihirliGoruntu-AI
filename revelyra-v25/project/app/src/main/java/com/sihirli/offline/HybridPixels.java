@@ -52,16 +52,115 @@ final class HybridPixels {
     }
     float amount=strength*enamel[i]*clamp((nearby-.65f)/2.75f);
     if(amount<=0)continue;
-    float r=ch(c,16),g=ch(c,8),b=ch(c,0),light=lum(c);
-    float yellow=.91f*Math.max(0,Math.min(56,(r+g)*.5f-b-2))*amount;
-    float pink=.42f*Math.max(0,Math.min(18,r-g-2))*amount;
-    float neutralHighlight=clamp((light-199)/38)*clamp((20-(r-b))/17);
-    float lift=Math.min(29,Math.max(0,244-light)*.37f)*amount*(1-.83f*neutralHighlight);
-    int white=rgb(r-yellow*.114f-pink*.701f+lift,
-      g-yellow*.114f+pink*.299f+lift,
-      b+yellow*.886f+pink*.299f+lift);
+    float light=lum(c),max=Math.max(ch(c,16),Math.max(ch(c,8),ch(c,0)));
+    float lift=Math.min(24,Math.max(0,241-light)*.34f)*amount;
+    // Move all three channels toward the same tone so whitening cannot increase yellow chroma.
+    float neutral=Math.min(255,light+Math.min(lift,Math.max(0,255-max)*.7f));
+    int white=mix(c,rgb(neutral,neutral,neutral),.89f*amount);
     output[i]=white;
     changed|=white!=c;
+   }
+  }
+  return changed;
+ }
+
+ private static boolean visibleEnamel(int pixel){
+  int red=ch(pixel,16)-ch(pixel,8);
+  return lum(pixel)>=121&&red<33&&enamelWeight(pixel)>.69f;
+ }
+
+ private static boolean mouthShadow(int pixel){
+  return (pixel>>>24)!=0&&lum(pixel)<119&&ch(pixel,16)-ch(pixel,8)<31;
+ }
+
+ private static void findShadedEnamel(int[] pixels,int w,int h,int x,int[] starts,int[] edges,int[] floors){
+  int peakStart=Math.max(2,Math.round(h*.31f)),peakEnd=Math.min(h-3,Math.round(h*.86f));
+  int peak=peakStart;
+  float highlight=0;
+  for(int y=peakStart;y<=peakEnd;y++){
+   float light=lum(pixels[y*w+x]);
+   if(light>highlight){highlight=light;peak=y;}
+  }
+  int pixel=pixels[peak*w+x],red=ch(pixel,16)-ch(pixel,8);
+  if(highlight<142||red>=51)return;
+  float above=highlight,below=highlight;
+  for(int y=Math.max(0,peak-h/2);y<peak-2;y++)above=Math.min(above,lum(pixels[y*w+x]));
+  for(int y=peak+2;y<h;y++)below=Math.min(below,lum(pixels[y*w+x]));
+  float contrast=Math.min(highlight-above,highlight-below);
+  if(highlight-above<24||contrast<17)return;
+  float boundary=highlight-Math.max(12,contrast*.60f);
+  int top=peak,edge=peak+1;
+  while(top>0&&lum(pixels[(top-1)*w+x])>=boundary)top--;
+  while(edge<h&&lum(pixels[edge*w+x])>=boundary)edge++;
+  if(edge-top<3||edge>=h-1||top<2)return;
+  int floor=edge+1;
+  while(floor<h&&lum(pixels[floor*w+x])<boundary)floor++;
+  starts[x]=top;
+  edges[x]=edge;
+  floors[x]=floor;
+ }
+
+ static boolean regularizeUpperTeeth(int[] pixels,int[] patch,int w,int h,float strength){
+  int[] starts=new int[w],edges=new int[w],floors=new int[w];
+  int maxStart=(int)(h*.58f);
+  for(int x=0;x<w;x++){
+   int y=Math.max(1,Math.round(h*.11f));
+   while(y<maxStart&&!visibleEnamel(pixels[y*w+x]))y++;
+   int top=y;
+   while(y<h&&visibleEnamel(pixels[y*w+x]))y++;
+   if(top>=maxStart||y-top<3||y>=h||!mouthShadow(pixels[y*w+x])){
+    findShadedEnamel(pixels,w,h,x,starts,edges,floors);
+    continue;
+   }
+   starts[x]=top;
+   edges[x]=y;
+   while(y<h&&mouthShadow(pixels[y*w+x]))y++;
+   floors[x]=y;
+  }
+
+  float[] shifts=new float[w];
+  int reach=Math.max(4,Math.min(20,Math.round(w*.13f)));
+  for(int x=reach;x<w-reach;x++){
+   int edge=edges[x];
+   if(edge==0)continue;
+   int depth=edge-starts[x];
+   float sum=0,min=Float.MAX_VALUE,max=-Float.MAX_VALUE;
+   int n=0;
+   for(int dx=Math.max(2,reach/3);dx<=reach;dx++){
+    int l=edges[x-dx],r=edges[x+dx];
+    if(l==0||r==0||Math.abs(l-r)>depth*.85f)continue;
+    float midpoint=(l+r)*.5f;
+    sum+=midpoint;
+    min=Math.min(min,midpoint);
+    max=Math.max(max,midpoint);
+    n++;
+   }
+   if(n<2||max-min>Math.max(2.5f,depth*.30f))continue;
+   float target=sum/n-edge;
+   if(Math.abs(target)>depth*.55f)continue;
+   float cap=Math.min(5.5f,depth*.25f);
+   shifts[x]=Math.max(-cap,Math.min(Math.min(cap,floors[x]-edge-.5f),target*strength));
+  }
+
+  boolean changed=false;
+  for(int x=1;x<w-1;x++){
+   int edge=edges[x];
+   if(edge==0||shifts[x]==0||shifts[x-1]==0&&shifts[x+1]==0)continue;
+   float shift=(shifts[x-1]+2*shifts[x]+shifts[x+1])*.25f;
+   if(Math.abs(shift)<.42f)continue;
+   int top=starts[x],floor=floors[x];
+   int band=Math.min(9,Math.max(3,(edge-top)*2/3));
+   int begin=Math.max(top+1,edge-band);
+   for(int y=begin;y<Math.min(floor-1,edge+band);y++){
+    float weight=clamp(1-Math.abs(y-(edge-.5f))/band);
+    float sourceY=y-shift*weight;
+    int lo=(int)Math.floor(sourceY),hi=(int)Math.ceil(sourceY);
+    if(lo<top||hi>=floor)continue;
+    int i=y*w+x;
+    int adjusted=mix(pixels[lo*w+x],pixels[hi*w+x],sourceY-lo);
+    if(adjusted==pixels[i])continue;
+    patch[i]=adjusted;
+    changed=true;
    }
   }
   return changed;
