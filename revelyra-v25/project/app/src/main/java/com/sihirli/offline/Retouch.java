@@ -98,7 +98,8 @@ final class Retouch {
     int bottom=Math.min(h,(int)Math.ceil(bb.bottom));
     int rw=r-l;
     if(rw<3)continue;
-    int top=Math.max(0,(int)Math.floor(bb.top));
+    int upperReach=Math.max(1,Math.min(6,Math.round(rw*.027f)));
+    int top=Math.max(0,(int)Math.floor(bb.top)-upperReach);
     int rh=bottom-top;
     if(rh<2)continue;
     Bitmap mask=Bitmap.createBitmap(rw,rh,Bitmap.Config.ARGB_8888);
@@ -113,7 +114,7 @@ final class Retouch {
      src.getPixels(pixels,0,rw,l,top,rw,rh);
      mask.getPixels(coverage,0,rw,0,0,rw,rh);
      int[] whitened=pixels.clone();
-     if(HybridPixels.whitenRegion(pixels,coverage,whitened,rw,rh,whiten)){
+     if(HybridPixels.whitenRegion(pixels,coverage,whitened,rw,rh,whiten,upperReach)){
       out.setPixels(whitened,0,rw,l,top,rw,rh);
       changed=true;
      }

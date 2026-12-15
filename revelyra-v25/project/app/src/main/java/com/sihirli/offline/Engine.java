@@ -323,6 +323,38 @@ final class Engine implements AutoCloseable {
   float[] stops={0,.23f,.44f,.64f,.84f,1};
   blendOriginalFeature(source,output,l.x*sx,l.y*sy,rx,ry,angle,colors,stops);
   blendOriginalFeature(source,output,r.x*sx,r.y*sy,rx,ry,angle,colors,stops);
+  if(detailBoost>.05f)
+   sharpenDistantEyes(enhanced,(l.x+r.x)*sx*.5f,(l.y+r.y)*sy*.5f,distance,axisX,axisY,detailBoost);
+ }
+
+ private void sharpenDistantEyes(Bitmap image,float cx,float cy,float distance,float axisX,float axisY,float boost)throws IOException{
+  float rx=distance*.79f,ry=distance*.29f;
+  cx+=axisY*distance*.08f;
+  cy-=axisX*distance*.08f;
+  int radius=Math.max(1,Math.min(4,Math.round(distance/30f)));
+  float extent=(float)Math.hypot(rx,ry)+radius;
+  int left=Math.max(0,(int)Math.floor(cx-extent)),top=Math.max(0,(int)Math.floor(cy-extent));
+  int right=Math.min(image.getWidth(),(int)Math.ceil(cx+extent));
+  int bottom=Math.min(image.getHeight(),(int)Math.ceil(cy+extent));
+  int width=right-left,height=bottom-top;
+  if(width<=2*radius||height<=2*radius)return;
+  int[] pixels=new int[width*height];
+  image.getPixels(pixels,0,width,left,top,width,height);
+  int[] result=pixels.clone();
+  int vertical=radius*width;
+  for(int y=radius;y<height-radius;y++){
+   check();
+   for(int x=radius;x<width-radius;x++){
+    float dx=left+x+.5f-cx,dy=top+y+.5f-cy;
+    float u=(dx*axisX+dy*axisY)/rx,v=(-dx*axisY+dy*axisX)/ry;
+    float feather=HybridPixels.clamp((1-u*u-v*v)*2.2f);
+    if(feather==0)continue;
+    int i=y*width+x;
+    result[i]=HybridPixels.sharpenFeature(pixels[i],pixels[i-radius],pixels[i+radius],
+      pixels[i-vertical],pixels[i+vertical],feather*HybridPixels.clamp(.43f+.65f*boost));
+   }
+  }
+  image.setPixels(result,0,width,left,top,width,height);
  }
  // Correct new dark spill around the upper lid without softening unchanged skin.
  void restoreEyelidShadows(Bitmap source,Bitmap enhanced,Canvas output,float cx,float cy,float distance,float axisX,float axisY)throws IOException{

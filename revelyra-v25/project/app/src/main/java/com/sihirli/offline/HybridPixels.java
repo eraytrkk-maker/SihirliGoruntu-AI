@@ -8,19 +8,31 @@ final class HybridPixels {
  static boolean useHeavy(int w,int h,float edge){return Math.max(w,h)<=480 && edge<9f;}
  static boolean needsFace(int eyeDistance,float edge){return eyeDistance<100 || edge<5f;}
  static float faceWeight(float x,float y,int original){float dx=(x-256)/127f,dy=(y-266)/86f;float oval=clamp((1-dx*dx-dy*dy)*2.5f);float r=ch(original,16),g=ch(original,8),b=ch(original,0);float skin=clamp((r-b+7)/23)*clamp((r-g+8)/16)*clamp((lum(original)-45)/45);return .65f*oval*skin;}
- private static float enamelWeight(int color,int mask){
+ private static float enamelWeight(int color){
   float light=lum(color),red=ch(color,16)-ch(color,8),warm=ch(color,8)-ch(color,0);
-  float coverage=clamp(((mask>>>24)-30)/225f);
-  return coverage*clamp((light-92)/44)*clamp((35-red)/16)
-    *clamp((2.45f*warm+19-red)/10)*clamp((warm+9)/10);
+  return clamp((light-93)/34)*clamp((37-red)/17)
+    *clamp((2.5f*warm+20-red)/12)*clamp((warm+9)/10);
  }
 
- static boolean whitenRegion(int[] pixels,int[] mask,int[] output,int width,int height,int percent){
+ static boolean whitenRegion(int[] pixels,int[] mask,int[] output,int width,int height,int percent,int upperReach){
   float strength=clamp(percent/100f);
   if(strength==0)return false;
   float[] enamel=new float[pixels.length];
-  for(int i=0;i<pixels.length;i++)enamel[i]=enamelWeight(pixels[i],mask[i]);
-  int radius=Math.max(1,Math.min(3,width/88));
+  // Extend into contiguous pale enamel immediately above the detected lip edge.
+  // Leave the lower lip and dark gaps outside the mask.
+  for(int x=0;x<width;x++){
+   int distance=upperReach+1;
+   for(int y=height-1;y>=0;y--){
+    int i=y*width+x;
+    float tone=enamelWeight(pixels[i]),coverage=(mask[i]>>>24)/255f;
+    if(coverage>.58f&&tone>.55f)distance=0;
+    else if(tone<.65f)distance=upperReach+1;
+    else distance=Math.min(upperReach+1,distance+1);
+    float spill=.66f*clamp((upperReach+1-distance)/(float)(upperReach+1));
+    enamel[i]=tone*Math.max(coverage,spill);
+   }
+  }
+  int radius=Math.max(1,Math.min(2,width/95));
   boolean changed=false;
   for(int y=0;y<height;y++){
    for(int x=0;x<width;x++){
@@ -33,13 +45,12 @@ final class HybridPixels {
        nearby+=enamel[(y+dy)*width+x+dx];
      }
     }
-    // Diffuse the transition between nearby enamel pixels without touching skin or the gaps.
-    float amount=strength*enamel[i]*clamp((nearby-.8f)/3.4f);
+    float amount=strength*enamel[i]*clamp((nearby-.65f)/2.75f);
     if(amount<=0)continue;
     float r=ch(c,16),g=ch(c,8),b=ch(c,0),light=lum(c);
-    float yellow=.80f*Math.max(0,Math.min(56,(r+g)*.5f-b-3))*amount;
-    float pink=.38f*Math.max(0,Math.min(18,r-g-2))*amount;
-    float lift=Math.min(11,Math.max(0,228-light)*.14f)*amount;
+    float yellow=.91f*Math.max(0,Math.min(56,(r+g)*.5f-b-2))*amount;
+    float pink=.42f*Math.max(0,Math.min(18,r-g-2))*amount;
+    float lift=Math.min(20,Math.max(0,236-light)*.22f)*amount;
     int white=rgb(r-yellow*.114f-pink*.701f+lift,
       g-yellow*.114f+pink*.299f+lift,
       b+yellow*.886f+pink*.299f+lift);
@@ -48,5 +59,13 @@ final class HybridPixels {
    }
   }
   return changed;
+ }
+
+ static int sharpenFeature(int center,int left,int right,int top,int bottom,float weight){
+  float detail=lum(center)-(lum(left)+lum(right)+lum(top)+lum(bottom))*.25f;
+  float magnitude=Math.abs(detail);
+  float delta=Math.copySign(Math.min(17,Math.max(0,magnitude-1.75f)*.95f),detail)*weight;
+  if(Math.abs(delta)<.5f)return center;
+  return rgb(ch(center,16)+delta,ch(center,8)+delta,ch(center,0)+delta);
  }
 }
