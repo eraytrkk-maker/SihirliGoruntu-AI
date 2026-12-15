@@ -168,21 +168,25 @@ final class HybridPixels {
 
  static float eyeSkinBand(float dy,float distance,float upperStart,float lowerStart){
   float start=dy>=0?lowerStart:upperStart;
-  float width=distance*(dy>=0?.18f:.115f);
+  float width=distance*(dy>=0?.234f:.115f);
   float position=(Math.abs(dy)-start)/width;
   return clamp(position*5)*clamp((1-position)*3.4f);
  }
 
- static int matchEyeSkin(int color,float referenceRed,float referenceBlue,float weight){
+ static int matchEyeSkin(int color,float referenceRed,float referenceBlue,float referenceLight,
+                         float weight,boolean lowerLid){
   float r=ch(color,16),g=ch(color,8),b=ch(color,0),light=lum(color);
   float rg=r-g,bg=b-g;
-  float skin=clamp((rg-10)/13)*clamp((light-58)/26)*clamp((241-light)/18)*clamp((r-b-9)/12);
-  float blueExcess=Math.max(0,Math.min(18,bg-referenceBlue-.5f));
-  if(blueExcess<=0||skin<=0||weight<=0)return color;
+  float skin=clamp((rg-11)/14)*clamp((light-55)/28)
+    *clamp((241-light)/18)*clamp((r-b-11)/12);
+  if(skin<=0||weight<=0)return color;
   float amount=weight*skin;
-  float db=-blueExcess*.92f*amount;
-  float dr=Math.max(-8,Math.min(8,referenceRed-rg))*.48f*amount;
-  float dg=-.299f*dr-.114f*db;
+  float blueExcess=Math.max(0,Math.min(19,bg-referenceBlue+.8f));
+  float db=-blueExcess*.94f*amount;
+  float dr=Math.max(-10,Math.min(10,referenceRed-rg))*.50f*amount;
+  float difference=referenceLight-light-(lowerLid?7:17);
+  float shadow=Math.max(0,lowerLid?Math.min(23,difference*.45f):Math.min(7,difference*.19f));
+  float dg=shadow*amount-.299f*dr-.114f*db;
   return rgb(r+dr+dg,g+dg,b+db+dg);
  }
 

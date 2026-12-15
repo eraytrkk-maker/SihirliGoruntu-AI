@@ -118,13 +118,21 @@ final class Engine implements AutoCloseable {
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
   }
   status.show("Göz ve ağız dokusu korunuyor • %94");
+  boolean closePortrait=true;
+  for(int i=1;i<ordered.size();i++){
+   Rect other=ordered.get(i).getBoundingBox();
+   if(other.width()>=pw*.095f&&other.height()>=ph*.065f){
+    closePortrait=false;
+    break;
+   }
+  }
   for(Face face:ordered){
    check();
    Face contours=sameFace(face,contourFace)?contourFace:null;
    if(!enhancedMouths.contains(face))
     preserveMouth(face,contours,source,output,destination,sx,sy);
    Float boost=backgroundDetail.get(face);
-   preserveEyes(face,contours,source,output,destination,sx,sy,boost==null?0:boost,ordered.size()==1);
+   preserveEyes(face,contours,source,output,destination,sx,sy,boost==null?0:boost,closePortrait&&face==ordered.get(0));
   }
  }
  private boolean enhanceAlignedFaceCrop(Bitmap source,Matrix sourceAlign,Canvas destination,
@@ -441,7 +449,7 @@ final class Engine implements AutoCloseable {
   float unitX=dx/distance,unitY=dy/distance;
   float sourceDistance=(float)Math.hypot(dx*source.getWidth()/enhanced.getWidth(),
     dy*source.getHeight()/enhanced.getHeight());
-  if(singlePortrait&&sourceDistance>=76f){
+  if(singlePortrait&&sourceDistance>=66f){
    preserveCloseEye(source,enhanced,output,contours,FaceContour.LEFT_EYE,l.x*sx,l.y*sy,distance,unitX,unitY,sx,sy);
    preserveCloseEye(source,enhanced,output,contours,FaceContour.RIGHT_EYE,r.x*sx,r.y*sy,distance,unitX,unitY,sx,sy);
    return;
@@ -496,8 +504,8 @@ final class Engine implements AutoCloseable {
 
  private void harmonizeEyeSkin(Bitmap image,float cx,float cy,float distance,float axisX,float axisY,
                                float rx,float upperEdge,float lowerEdge)throws IOException{
-  float sampleTop=Math.max(distance*.22f,lowerEdge+distance*.13f);
-  float sampleBottom=sampleTop+distance*.12f;
+  float sampleTop=Math.max(distance*.25f,lowerEdge+distance*.15f);
+  float sampleBottom=sampleTop+distance*.13f;
   float extent=(float)Math.hypot(rx,sampleBottom)+2;
   int left=Math.max(0,(int)Math.floor(cx-extent)),top=Math.max(0,(int)Math.floor(cy-extent));
   int right=Math.min(image.getWidth(),(int)Math.ceil(cx+extent));
@@ -506,7 +514,7 @@ final class Engine implements AutoCloseable {
   if(w<=0||h<=0)return;
   int[] pixels=new int[w*h];
   image.getPixels(pixels,0,w,left,top,w,h);
-  float red=0,blue=0,samples=0;
+  float red=0,blue=0,luminance=0,samples=0;
   for(int y=0;y<h;y+=2){
    for(int x=0;x<w;x+=2){
     float dx=left+x+.5f-cx,dy=top+y+.5f-cy;
@@ -519,11 +527,12 @@ final class Engine implements AutoCloseable {
     if(rg<17||rg>64||light<86||light>235||bg>4)continue;
     red+=rg;
     blue+=bg;
+    luminance+=light;
     samples++;
    }
   }
   if(samples<12)return;
-  float referenceRed=red/samples,referenceBlue=blue/samples;
+  float referenceRed=red/samples,referenceBlue=blue/samples,referenceLight=luminance/samples;
   float lowerStart=Math.max(distance*.045f,lowerEdge+distance*.012f);
   float upperStart=Math.max(distance*.038f,-upperEdge+distance*.010f);
   for(int y=0;y<h;y++){
@@ -535,7 +544,7 @@ final class Engine implements AutoCloseable {
     float weight=lateral*HybridPixels.eyeSkinBand(v,distance,upperStart,lowerStart);
     if(weight<=0)continue;
     int i=y*w+x;
-    pixels[i]=HybridPixels.matchEyeSkin(pixels[i],referenceRed,referenceBlue,weight);
+    pixels[i]=HybridPixels.matchEyeSkin(pixels[i],referenceRed,referenceBlue,referenceLight,weight,v>=0);
    }
   }
   image.setPixels(pixels,0,w,left,top,w,h);
