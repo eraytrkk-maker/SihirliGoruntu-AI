@@ -98,9 +98,7 @@ final class Retouch {
     int bottom=Math.min(h,(int)Math.ceil(bb.bottom));
     int rw=r-l;
     if(rw<3)continue;
-    int reach=Math.max(2,Math.round(rw*.105f));
-    int margin=Math.max(1,Math.round(rw*.06f));
-    int top=Math.max(0,(int)Math.floor(bb.top)-margin);
+    int top=Math.max(0,(int)Math.floor(bb.top));
     int rh=bottom-top;
     if(rh<2)continue;
     Bitmap mask=Bitmap.createBitmap(rw,rh,Bitmap.Config.ARGB_8888);
@@ -110,19 +108,14 @@ final class Retouch {
      Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
      paint.setColor(Color.WHITE);
      canvas.drawPath(path,paint);
-     int[] rowOriginal=new int[rw],mp=new int[rw],px=new int[rw],distance=new int[rw],next=new int[rw],outside=new int[rw];
-     Arrays.fill(distance,reach+1);
-     // Scan upward from bright enamel. Stop at dark gaps and red tissue.
-     for(int y=bottom-1;y>=top;y--){
-      if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");
-      mask.getPixels(mp,0,rw,0,y-top,rw,1);
-      src.getPixels(px,0,rw,l,y,rw,1);
-      int[] original=rowOriginal;
-      System.arraycopy(px,0,original,0,rw);
-      HybridPixels.whitenRow(px,mp,distance,next,outside,reach,margin,whiten);
-      int[] swap=distance;distance=next;next=swap;
-      if(!Arrays.equals(original,px))changed=true;
-      out.setPixels(px,0,rw,l,y,rw,1);
+     if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");
+     int[] pixels=new int[rw*rh],coverage=new int[rw*rh];
+     src.getPixels(pixels,0,rw,l,top,rw,rh);
+     mask.getPixels(coverage,0,rw,0,0,rw,rh);
+     int[] whitened=pixels.clone();
+     if(HybridPixels.whitenRegion(pixels,coverage,whitened,rw,rh,whiten)){
+      out.setPixels(whitened,0,rw,l,top,rw,rh);
+      changed=true;
      }
     }finally{mask.recycle();}
    }

@@ -79,6 +79,7 @@ final class Engine implements AutoCloseable {
   float largestArea=Math.max(1f,(float)largest.width()*largest.height());
   float sx=output.getWidth()/(float)pw,sy=output.getHeight()/(float)ph;
   Canvas destination=new Canvas(output);
+  IdentityHashMap<Face,Float> backgroundDetail=new IdentityHashMap<>();
   if(restoreFaces)for(Face f:ordered){
    check();
    FaceLandmark a=f.getLandmark(FaceLandmark.LEFT_EYE),b=f.getLandmark(FaceLandmark.RIGHT_EYE);if(a==null||b==null)continue;
@@ -89,7 +90,8 @@ final class Engine implements AutoCloseable {
    float[] from={l.x*sx,l.y*sy,r.x*sx,r.y*sy};
    Rect bounds=f.getBoundingBox();
    float relativeSize=(float)Math.sqrt((float)bounds.width()*bounds.height()/largestArea);
-   int opacity=faceOpacity(sourceDistance,relativeSize);
+   float boost=smallFaceBoost(sourceDistance,relativeSize);
+   int opacity=faceOpacity(sourceDistance,boost);
    Matrix align=new Matrix();if(!align.setPolyToPoly(from,0,new float[]{192.98f,239.95f,318.90f,240.19f},0,2))continue;
    Matrix inverse=new Matrix();if(!align.invert(inverse))continue;
    if(face==null){status.show("Yüz motoru yükleniyor • %92");face=shared("face.onnx");}
@@ -99,14 +101,17 @@ final class Engine implements AutoCloseable {
     try{
      Canvas bc=new Canvas(blended);
      bc.drawBitmap(fixed,0,0,paint);
-    paint.setShader(new RadialGradient(256,285,190,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}faceCount++;
+    paint.setShader(new RadialGradient(256,285,190,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
+    backgroundDetail.put(f,boost);
+    faceCount++;
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
   }
   status.show("Göz ve ağız dokusu korunuyor • %98");
   for(Face face:ordered){
    check();
    preserveMouth(face,sameFace(face,contourFace)?contourFace:null,source,output,destination,sx,sy);
-   preserveEyes(face,source,output,destination,sx,sy);
+   Float boost=backgroundDetail.get(face);
+   preserveEyes(face,source,output,destination,sx,sy,boost==null?0:boost);
   }
  }
  private static List<Face> detectFeatures(Bitmap probe,boolean contours)throws Exception{
@@ -128,12 +133,15 @@ final class Engine implements AutoCloseable {
   return a.contains(b.centerX(),b.centerY())&&b.contains(a.centerX(),a.centerY());
  }
 
- static int faceOpacity(float sourceEyeDistance,float relativeSize){
-  float base=92+62*HybridPixels.clamp((116-sourceEyeDistance)/78);
-  // Boost smaller faces in a group without strengthening the nearest face.
+ static float smallFaceBoost(float sourceEyeDistance,float relativeSize){
   float backgroundWeight=HybridPixels.clamp((.76f-relativeSize)/.38f);
   float detailConfidence=HybridPixels.clamp((sourceEyeDistance-MIN_SOURCE_EYE_DISTANCE)/15f);
-  return Math.round(Math.min(216,base+78*backgroundWeight*detailConfidence));
+  return backgroundWeight*detailConfidence;
+ }
+
+ static int faceOpacity(float sourceEyeDistance,float boost){
+  float base=92+62*HybridPixels.clamp((116-sourceEyeDistance)/78);
+  return Math.round(Math.min(227,base+88*boost));
  }
 
  // Copy the original mouth directly into output space, bypassing the 512 px face crop.
@@ -291,7 +299,7 @@ final class Engine implements AutoCloseable {
   return tone>=55&&tone<=215&&red-green>=32&&red-blue>=28;
  }
 
- void preserveEyes(Face face,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy)throws IOException{
+ void preserveEyes(Face face,Bitmap source,Bitmap enhanced,Canvas output,float sx,float sy,float detailBoost)throws IOException{
   FaceLandmark left=face.getLandmark(FaceLandmark.LEFT_EYE);
   FaceLandmark right=face.getLandmark(FaceLandmark.RIGHT_EYE);
   if(left==null||right==null)return;
@@ -308,6 +316,10 @@ final class Engine implements AutoCloseable {
   restoreEyelidShadows(source,enhanced,output,l.x*sx,l.y*sy,distance,axisX,axisY);
   restoreEyelidShadows(source,enhanced,output,r.x*sx,r.y*sy,distance,axisX,axisY);
   int[] colors={0xf5ffffff,0xeaffffff,0x8cffffff,0x31ffffff,0x0cffffff,0x00ffffff};
+  for(int i=0;i<colors.length;i++){
+   int alpha=Math.round((colors[i]>>>24)*(1-.20f*detailBoost));
+   colors[i]=(colors[i]&0x00ffffff)|(alpha<<24);
+  }
   float[] stops={0,.23f,.44f,.64f,.84f,1};
   blendOriginalFeature(source,output,l.x*sx,l.y*sy,rx,ry,angle,colors,stops);
   blendOriginalFeature(source,output,r.x*sx,r.y*sy,rx,ry,angle,colors,stops);

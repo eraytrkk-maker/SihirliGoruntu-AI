@@ -8,52 +8,45 @@ final class HybridPixels {
  static boolean useHeavy(int w,int h,float edge){return Math.max(w,h)<=480 && edge<9f;}
  static boolean needsFace(int eyeDistance,float edge){return eyeDistance<100 || edge<5f;}
  static float faceWeight(float x,float y,int original){float dx=(x-256)/127f,dy=(y-266)/86f;float oval=clamp((1-dx*dx-dy*dy)*2.5f);float r=ch(original,16),g=ch(original,8),b=ch(original,0);float skin=clamp((r-b+7)/23)*clamp((r-g+8)/16)*clamp((lum(original)-45)/45);return .65f*oval*skin;}
- static float toothConfidence(int c){
-  float r=ch(c,16),g=ch(c,8),b=ch(c,0),y=lum(c);
-  return clamp((y-60)/55)*clamp((40-(r-g))/20)*clamp((105-(r-b))/42)*clamp((g-b+22)/22);
- }
- static int whiten(int c,int percent,float mask){
-  float slider=clamp(percent/100f);
-  // Give low presets more effect without applying a hard minimum.
-  float strength=slider*(2-slider);
-  float amount=strength*clamp(mask)*toothConfidence(c);
-  if(amount<=0)return c;
-  float r=ch(c,16),g=ch(c,8),b=ch(c,0),y=lum(c);
-  float yellow=Math.max(0,(r+g)*.5f-b);
-  float yellowCorrection=Math.min(65,yellow)*amount;
-  float redCorrection=Math.min(18,Math.max(0,r-g))*.65f*amount;
-  float lift=Math.min(40,Math.max(0,246-y)*.65f)*amount;
-  return rgb(r-yellowCorrection*.114f-redCorrection*.701f+lift,
-   g-yellowCorrection*.114f+redCorrection*.299f+lift,
-   b+yellowCorrection*.886f+redCorrection*.299f+lift);
+ private static float enamelWeight(int color,int mask){
+  float light=lum(color),red=ch(color,16)-ch(color,8),warm=ch(color,8)-ch(color,0);
+  float coverage=clamp(((mask>>>24)-30)/225f);
+  return coverage*clamp((light-92)/44)*clamp((35-red)/16)
+    *clamp((2.45f*warm+19-red)/10)*clamp((warm+9)/10);
  }
 
- // Walk upward from enamel. Only carry support across continuous tooth-like colors.
- static void whitenRow(int[] pixels,int[] mask,int[] below,int[] next,int[] outside,
-                       int reach,int margin,int percent){
-  for(int x=0;x<pixels.length;x++){
-   int c=pixels[x];
-   float coverage=(mask[x]>>>24)/255f;
-   int v=whiten(c,percent,coverage);
-   float y=lum(c),red=ch(c,16)-ch(c,8),yellow=ch(c,8)-ch(c,0);
-   outside[x]=coverage>.5f?0:outside[x]+1;
-   int depth=below[x];
-   if(x>0)depth=Math.min(depth,below[x-1]+2);
-   if(x+1<pixels.length)depth=Math.min(depth,below[x+1]+2);
-   boolean tissue=y<78||red>=42||yellow< -9||red>2.4f*yellow+17;
-   if(tissue)depth=reach+1;
-   if(depth<=reach&&outside[x]<=margin){
-    float support=clamp((reach+1-depth)/(.32f*reach))
-       *clamp((margin+1-outside[x])/(.35f*margin));
-    float enamel=clamp((y-78)/32)*clamp((42-red)/8)
-       *clamp((yellow+1)/9)*clamp((yellow*2.4f+17-red)/12);
-    // Match nearby enamel's brightness lift, retaining the local luminance gradient.
-    float target=Math.max(lum(v),y+Math.min(42,Math.max(0,239-y)*.55f));
-    v=mix(v,rgb(target+1,target,target-1),support*enamel*clamp(percent/100f));
+ static boolean whitenRegion(int[] pixels,int[] mask,int[] output,int width,int height,int percent){
+  float strength=clamp(percent/100f);
+  if(strength==0)return false;
+  float[] enamel=new float[pixels.length];
+  for(int i=0;i<pixels.length;i++)enamel[i]=enamelWeight(pixels[i],mask[i]);
+  int radius=Math.max(1,Math.min(3,width/88));
+  boolean changed=false;
+  for(int y=0;y<height;y++){
+   for(int x=0;x<width;x++){
+    int i=y*width+x,c=pixels[i];
+    if(enamel[i]<=0)continue;
+    float nearby=0;
+    for(int dy=-radius;dy<=radius;dy+=radius){
+     for(int dx=-radius;dx<=radius;dx+=radius){
+      if((dx!=0||dy!=0)&&x+dx>=0&&x+dx<width&&y+dy>=0&&y+dy<height)
+       nearby+=enamel[(y+dy)*width+x+dx];
+     }
+    }
+    // Diffuse the transition between nearby enamel pixels without touching skin or the gaps.
+    float amount=strength*enamel[i]*clamp((nearby-.8f)/3.4f);
+    if(amount<=0)continue;
+    float r=ch(c,16),g=ch(c,8),b=ch(c,0),light=lum(c);
+    float yellow=.80f*Math.max(0,Math.min(56,(r+g)*.5f-b-3))*amount;
+    float pink=.38f*Math.max(0,Math.min(18,r-g-2))*amount;
+    float lift=Math.min(11,Math.max(0,228-light)*.14f)*amount;
+    int white=rgb(r-yellow*.114f-pink*.701f+lift,
+      g-yellow*.114f+pink*.299f+lift,
+      b+yellow*.886f+pink*.299f+lift);
+    output[i]=white;
+    changed|=white!=c;
    }
-   boolean seed=coverage>.75f&&y>125&&red<26&&toothConfidence(c)>.55f;
-   next[x]=seed?1:Math.min(reach+1,depth+1);
-   pixels[x]=v;
   }
+  return changed;
  }
 }
