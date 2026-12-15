@@ -110,7 +110,7 @@ final class Engine implements AutoCloseable {
      Canvas bc=new Canvas(blended);
      bc.drawBitmap(fixed,0,0,paint);
      if(detailedCrop)retainDistantTexture(crop,blended,singleFaceCrop?.50f:boost);
-    paint.setShader(new RadialGradient(256,285,190+25*boost,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(singleFaceCrop&&detailedCrop?Math.min(170,opacity+20):opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
+    paint.setShader(new RadialGradient(256,285,190+25*boost,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(singleFaceCrop&&detailedCrop?Math.min(235,opacity+20):opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
     if(detailedCrop&&!foreground&&retainDistantMouth(f,crop,inverse,output,destination,sx,sy,boost))
      enhancedMouths.add(f);
     backgroundDetail.put(f,singleFaceCrop&&detailedCrop?.30f:boost);
@@ -131,9 +131,10 @@ final class Engine implements AutoCloseable {
    Face contours=sameFace(face,contourFace)?contourFace:null;
    if(!enhancedMouths.contains(face))
     preserveMouth(face,contours,source,output,destination,sx,sy);
-   cleanFacialSpots(face,output,sx,sy);
-   Float boost=backgroundDetail.get(face);
-   preserveEyes(face,contours,source,output,destination,sx,sy,boost==null?0:boost,closePortrait&&face==ordered.get(0));
+   if(restoreFaces&&backgroundDetail.containsKey(face)){
+    // Keep the restored eyes in the same continuous face layer; never paste source eye ovals.
+    cleanFacialSpots(face,output,sx,sy);
+   }
   }
  }
  private void cleanFacialSpots(Face face,Bitmap image,float sx,float sy)throws IOException{
@@ -273,7 +274,7 @@ final class Engine implements AutoCloseable {
  }
 
  static int faceOpacity(float sourceEyeDistance,float boost){
-  float base=92+62*HybridPixels.clamp((116-sourceEyeDistance)/78);
+  float base=178+35*HybridPixels.clamp((116-sourceEyeDistance)/78);
   return Math.round(Math.min(235,base+99*boost));
  }
 
