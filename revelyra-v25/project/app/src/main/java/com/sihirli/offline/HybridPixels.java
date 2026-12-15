@@ -177,16 +177,16 @@ final class HybridPixels {
                          float localLight,float weight,boolean lowerLid){
   float r=ch(color,16),g=ch(color,8),b=ch(color,0),light=lum(color);
   float rg=r-g,bg=b-g;
-  float skin=clamp((rg-11)/14)*clamp((light-55)/28)
-    *clamp((241-light)/18)*clamp((r-b-11)/12);
+  float skin=clamp((rg+3)/12)*clamp((light-40)/35)
+    *clamp((249-light)/22)*clamp((r-b+14)/22);
   if(skin<=0||weight<=0)return color;
   float amount=weight*skin;
-  float blueExcess=Math.max(0,Math.min(36,bg-referenceBlue));
-  float db=-blueExcess*amount;
+  float blueExcess=Math.max(0,Math.min(65,bg-referenceBlue));
+  float db=-blueExcess*amount*.96f;
   float dr=Math.max(-15,Math.min(15,referenceRed-rg))*(lowerLid?.87f:.56f)*amount;
   // Correct the broad shadow using local brightness so fine texture and creases remain visible.
   float difference=referenceLight-localLight-(lowerLid?1.0f:10f);
-  float shadow=Math.max(0,lowerLid?Math.min(52,difference*.98f):Math.min(14,difference*.32f));
+  float shadow=Math.max(0,lowerLid?Math.min(62,difference*.98f):Math.min(14,difference*.32f));
   float dg=shadow*amount-.299f*dr-.114f*db;
   return rgb(r+dr+dg,g+dg,b+db+dg);
  }
