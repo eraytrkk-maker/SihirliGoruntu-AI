@@ -267,10 +267,72 @@ public class MainActivity extends Activity {
   worker=new Thread(()->{File tmp=null;try{report("Görüntü hazırlanıyor");tmp=File.createTempFile("revelyra_",v?".mp4":".png",getCacheDir());String b="",a="",desc;
    try(Engine e=new Engine(this,detail,!v&&faces,this::report,natural)){active=e;e.photoInputCap=detail?320:768;e.originalWeight=detail?.15f:0f;
     if(v){Video.process(this,input,tmp,e,720);desc="Video hazır · Deneysel HD";}
-    else{Bitmap src=decode(input,3072);Bitmap out=null;try{int longEdge=Math.max(src.getWidth(),src.getHeight());int target=natural?longEdge:Math.max(longEdge,Math.min(detail?2048:3072,longEdge*4));double f=target/(double)longEdge;int w=Math.max(2,(int)Math.round(src.getWidth()*f)),h=Math.max(2,(int)Math.round(src.getHeight()*f));out=natural?e.natural(src):e.enhance(src,w,h,false);double delta=comparePixels(src,out);if(!natural&&delta<0.05)throw new IOException("Motor çıktısı orijinalden yeterince farklı değil (Δ "+String.format(java.util.Locale.US,"%.2f",delta)+")");report("Sonuç hazırlanıyor • %97");try(OutputStream os=new FileOutputStream(tmp)){if(!out.compress(Bitmap.CompressFormat.PNG,100,os))throw new IOException("Fotoğraf yazılamadı");}b=previewFile(src,"preview-before.jpg");a=previewFile(out,"preview-after.png");desc="BSRGAN: "+e.srMillis/1000+" sn · GFPGAN: "+e.faceMillis/1000+" sn · "+src.getWidth()+"×"+src.getHeight()+" → "+w+"×"+h+" · "+(natural?"Doğal doku (yerel filtre)":detail?"BSRGAN x4":"RealESRGAN general x4v3")+" · "+(faces?"GFPGAN: "+e.faceCount+" yüz":"Yüz restorasyonu kapalı")+" · Δ "+String.format(java.util.Locale.US,"%.2f",delta);}finally{src.recycle();if(out!=null)out.recycle();}}
+    else{Bitmap src=decode(input,3072);Bitmap out=null;try{int longEdge=Math.max(src.getWidth(),src.getHeight());int target=natural?longEdge:Math.max(longEdge,Math.min(detail?2048:3072,longEdge*4));double f=target/(double)longEdge;int w=Math.max(2,(int)Math.round(src.getWidth()*f)),h=Math.max(2,(int)Math.round(src.getHeight()*f));out=natural?e.natural(src):e.enhance(src,w,h,false);
+     if(out==src){
+      out=src.copy(Bitmap.Config.ARGB_8888,true);
+      if(out==null)throw new IOException("Fotoğraf hazırlanamadı");
+     }
+     Bitmap corrected=balancePhoto(out);
+     if(corrected!=out)out.recycle();
+     out=corrected;
+     double delta=comparePixels(src,out);if(!natural&&delta<0.05)throw new IOException("Motor çıktısı orijinalden yeterince farklı değil (Δ "+String.format(java.util.Locale.US,"%.2f",delta)+")");report("Sonuç hazırlanıyor • %97");try(OutputStream os=new FileOutputStream(tmp)){if(!out.compress(Bitmap.CompressFormat.PNG,100,os))throw new IOException("Fotoğraf yazılamadı");}b=previewFile(src,"preview-before.jpg");a=previewFile(out,"preview-after.png");desc="BSRGAN: "+e.srMillis/1000+" sn · GFPGAN: "+e.faceMillis/1000+" sn · "+src.getWidth()+"×"+src.getHeight()+" → "+w+"×"+h+" · "+(natural?"Doğal doku (yerel filtre)":detail?"BSRGAN x4":"RealESRGAN general x4v3")+" · "+(faces?"GFPGAN: "+e.faceCount+" yüz":"Yüz restorasyonu kapalı")+" · Δ "+String.format(java.util.Locale.US,"%.2f",delta);}finally{src.recycle();if(out!=null)out.recycle();}}
     e.check();}
    if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");final File finished=tmp;final String beforeData=b,afterData=a,message=desc;android.util.Log.i("Revelyra",message);tmp=null;runOnUiThread(()->{worker=null;active=null;if(isDestroyed()){finished.delete();return;}consume(v);counted=true;result=finished;before=beforeData;after=afterData;quota();js("onResult",before,after,"0",v);});
   }catch(Throwable e){runOnUiThread(()->{worker=null;active=null;js("onError",e instanceof OutOfMemoryError?"Telefon belleği yetersiz. Standart modu dene.":"İşlem tamamlanamadı: "+reason(e));});}finally{if(tmp!=null)tmp.delete();}});worker.start();
+ }
+ static int luminance(int p){
+  return (54*((p>>16)&255)+183*((p>>8)&255)+19*(p&255)+128)>>8;
+ }
+ static int clipChannel(int v){return Math.max(0,Math.min(255,v));}
+ static Bitmap balancePhoto(Bitmap input) throws IOException {
+  int w=input.getWidth(), h=input.getHeight();
+  int[] row=new int[w];
+  long sum=0, squares=0, count=0;
+  for(int y=0;y<h;y+=Math.max(1,h/128)){
+   input.getPixels(row,0,w,0,y,w,1);
+   for(int x=0;x<w;x+=Math.max(1,w/128)){
+    if((row[x]>>>24)<128)continue;
+    int l=luminance(row[x]);
+    sum+=l; squares+=l*l; count++;
+   }
+  }
+  if(count==0)return input;
+  double mean=sum/(double)count;
+  double spread=Math.sqrt(Math.max(0,squares/(double)count-mean*mean));
+  double dark=Math.max(0,Math.min(1,(120-mean)/75));
+  double bright=Math.max(0,Math.min(1,(mean-140)/70));
+  double contrast=.11+.27*Math.max(0,1-spread/65);
+  int[] lut=new int[256];
+  for(int i=0;i<256;i++){
+   double t=i/255.0;
+   double v=i+i*(1-t)*(1.45*dark*(1-t)-.88*bright*t);
+   double u=v/255;
+   lut[i]=clipChannel((int)Math.round(v+contrast*4*u*(1-u)*(v-128)));
+  }
+  Bitmap dst=input.isMutable()?input:input.copy(Bitmap.Config.ARGB_8888,true);
+  if(dst==null)throw new IOException("Fotoğraf hazırlanamadı");
+  int[] prev=new int[w], next=new int[w], resultRow=new int[w];
+  input.getPixels(row,0,w,0,0,w,1);
+  System.arraycopy(row,0,prev,0,w);
+  for(int y=0;y<h;y++){
+   if(Thread.currentThread().isInterrupted()){
+    if(dst!=input)dst.recycle();
+    throw new IOException("İptal edildi");
+   }
+   input.getPixels(next,0,w,0,Math.min(h-1,y+1),w,1);
+   for(int x=0;x<w;x++){
+    int p=row[x], l=luminance(p);
+    int avg=(luminance(prev[x])+luminance(next[x])+luminance(row[Math.max(0,x-1)])+luminance(row[Math.min(w-1,x+1)])+2)/4;
+    int edge=l-avg;
+    int detail=Math.min(12,Math.max(0,Math.abs(edge)-(dark>.5?6:3))/2)*Integer.signum(edge);
+    int r=lut[(p>>16)&255], g=lut[(p>>8)&255], b=lut[p&255], mid=lut[l];
+    resultRow[x]=(p&0xff000000)|(clipChannel(r+detail+(r-mid)/12)<<16)
+      |(clipChannel(g+detail+(g-mid)/12)<<8)|clipChannel(b+detail+(b-mid)/12);
+   }
+   dst.setPixels(resultRow,0,w,0,y,w,1);
+   int[] swap=prev;prev=row;row=next;next=swap;
+  }
+  return dst;
  }
  static double comparePixels(Bitmap src,Bitmap out){
   // Compare against ordinary bilinear resizing at matching output coordinates.
