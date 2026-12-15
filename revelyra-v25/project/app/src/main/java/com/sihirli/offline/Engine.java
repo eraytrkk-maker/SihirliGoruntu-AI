@@ -80,6 +80,7 @@ final class Engine implements AutoCloseable {
   float sx=output.getWidth()/(float)pw,sy=output.getHeight()/(float)ph;
   Canvas destination=new Canvas(output);
   IdentityHashMap<Face,Float> backgroundDetail=new IdentityHashMap<>();
+  Set<Face> enhancedMouths=Collections.newSetFromMap(new IdentityHashMap<>());
   if(restoreFaces)for(Face f:ordered){
    check();
    FaceLandmark a=f.getLandmark(FaceLandmark.LEFT_EYE),b=f.getLandmark(FaceLandmark.RIGHT_EYE);if(a==null||b==null)continue;
@@ -105,6 +106,8 @@ final class Engine implements AutoCloseable {
      bc.drawBitmap(fixed,0,0,paint);
      if(detailedCrop)retainDistantTexture(crop,blended,boost);
     paint.setShader(new RadialGradient(256,285,190+25*boost,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
+    if(detailedCrop&&retainDistantMouth(f,crop,inverse,output,destination,sx,sy,boost))
+     enhancedMouths.add(f);
     backgroundDetail.put(f,boost);
     faceCount++;
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
@@ -112,7 +115,8 @@ final class Engine implements AutoCloseable {
   status.show("Göz ve ağız dokusu korunuyor • %98");
   for(Face face:ordered){
    check();
-   preserveMouth(face,sameFace(face,contourFace)?contourFace:null,source,output,destination,sx,sy);
+   if(!enhancedMouths.contains(face))
+    preserveMouth(face,sameFace(face,contourFace)?contourFace:null,source,output,destination,sx,sy);
    Float boost=backgroundDetail.get(face);
    preserveEyes(face,source,output,destination,sx,sy,boost==null?0:boost);
   }
@@ -199,6 +203,34 @@ final class Engine implements AutoCloseable {
  static int faceOpacity(float sourceEyeDistance,float boost){
   float base=92+62*HybridPixels.clamp((116-sourceEyeDistance)/78);
   return Math.round(Math.min(235,base+99*boost));
+ }
+
+ private boolean retainDistantMouth(Face face,Bitmap crop,Matrix inverse,
+                                     Bitmap image,Canvas output,float sx,float sy,float boost)throws IOException{
+  FaceLandmark left=face.getLandmark(FaceLandmark.MOUTH_LEFT);
+  FaceLandmark right=face.getLandmark(FaceLandmark.MOUTH_RIGHT);
+  if(left==null||right==null)return false;
+  PointF l=left.getPosition(),r=right.getPosition();
+  if(l.x>r.x){PointF swap=l;l=r;r=swap;}
+  float dx=(r.x-l.x)*sx,dy=(r.y-l.y)*sy;
+  float width=(float)Math.hypot(dx,dy);
+  if(width<8)return false;
+  float axisX=dx/width,axisY=dy/width;
+  float cx=(l.x+r.x)*sx*.5f,cy=(l.y+r.y)*sy*.5f;
+  FaceLandmark bottom=face.getLandmark(FaceLandmark.MOUTH_BOTTOM);
+  float depth=width*.13f;
+  if(bottom!=null){
+   PointF b=bottom.getPosition();
+   depth=Math.max(0,(b.x*sx-cx)*-axisY+(b.y*sy-cy)*axisX);
+  }
+  cx-=axisY*depth*.20f;
+  cy+=axisX*depth*.20f;
+  float angle=(float)Math.toDegrees(Math.atan2(dy,dx));
+  blendAlignedFeature(crop,inverse,output,cx,cy,width*.70f,Math.max(width*.26f,depth*1.55f),angle,
+    new int[]{0xffffffff,0xf2ffffff,0x00ffffff},new float[]{0,.59f,1});
+  int radius=Math.max(1,Math.min(3,Math.round(width/26f)));
+  sharpenEllipse(image,cx,cy,width*.54f,Math.max(width*.18f,depth*1.10f),axisX,axisY,radius,.52f+.42f*boost);
+  return true;
  }
 
  // Copy the original mouth directly into output space, bypassing the 512 px face crop.
@@ -389,6 +421,11 @@ final class Engine implements AutoCloseable {
   cx+=axisY*distance*.08f;
   cy-=axisX*distance*.08f;
   int radius=Math.max(1,Math.min(4,Math.round(distance/30f)));
+  sharpenEllipse(image,cx,cy,rx,ry,axisX,axisY,radius,HybridPixels.clamp(.43f+.65f*boost));
+ }
+
+ private void sharpenEllipse(Bitmap image,float cx,float cy,float rx,float ry,float axisX,float axisY,
+                             int radius,float strength)throws IOException{
   float extent=(float)Math.hypot(rx,ry)+radius;
   int left=Math.max(0,(int)Math.floor(cx-extent)),top=Math.max(0,(int)Math.floor(cy-extent));
   int right=Math.min(image.getWidth(),(int)Math.ceil(cx+extent));
@@ -408,7 +445,7 @@ final class Engine implements AutoCloseable {
     if(feather==0)continue;
     int i=y*width+x;
     result[i]=HybridPixels.sharpenFeature(pixels[i],pixels[i-radius],pixels[i+radius],
-      pixels[i-vertical],pixels[i+vertical],feather*HybridPixels.clamp(.43f+.65f*boost));
+      pixels[i-vertical],pixels[i+vertical],feather*strength);
    }
   }
   image.setPixels(result,0,width,left,top,width,height);
@@ -452,6 +489,11 @@ final class Engine implements AutoCloseable {
   }finally{region.recycle();}
  }
  void blendOriginalFeature(Bitmap source,Canvas output,float cx,float cy,float rx,float ry,float angle,int[] colors,float[] stops){
+  blendAlignedFeature(source,null,output,cx,cy,rx,ry,angle,colors,stops);
+ }
+
+ private void blendAlignedFeature(Bitmap source,Matrix transform,Canvas output,float cx,float cy,
+                                  float rx,float ry,float angle,int[] colors,float[] stops){
   float extent=(float)Math.hypot(rx,ry)+1;
   RectF bounds=new RectF(cx-extent,cy-extent,cx+extent,cy+extent);
   int width=output.getWidth(),height=output.getHeight();
@@ -461,7 +503,8 @@ final class Engine implements AutoCloseable {
   int layer=output.saveLayer(bounds,null);
   try{
    output.clipRect(bounds);
-   output.drawBitmap(source,null,new Rect(0,0,width,height),paint);
+   if(transform==null)output.drawBitmap(source,null,new Rect(0,0,width,height),paint);
+   else output.drawBitmap(source,transform,paint);
    RadialGradient mask=new RadialGradient(0,0,1,colors,stops,Shader.TileMode.CLAMP);
    Matrix shape=new Matrix();
    shape.setScale(rx,ry);
