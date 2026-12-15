@@ -92,23 +92,25 @@ final class Engine implements AutoCloseable {
    Rect bounds=f.getBoundingBox();
    float relativeSize=(float)Math.sqrt((float)bounds.width()*bounds.height()/largestArea);
    float boost=smallFaceBoost(sourceDistance,relativeSize);
+   boolean foreground=f==ordered.get(0)&&sourceDistance>=36f;
    int opacity=faceOpacity(sourceDistance,boost);
    Matrix align=new Matrix();if(!align.setPolyToPoly(from,0,new float[]{192.98f,239.95f,318.90f,240.19f},0,2))continue;
    Matrix inverse=new Matrix();if(!align.invert(inverse))continue;
    if(face==null){status.show("Yüz motoru yükleniyor • %92");face=shared("face.onnx");}
    Bitmap crop=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888),fixed=null;
    try{Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Canvas cc=new Canvas(crop);cc.drawColor(Color.GRAY);Matrix sourceAlign=new Matrix();sourceAlign.setScale(output.getWidth()/(float)source.getWidth(),output.getHeight()/(float)source.getHeight());sourceAlign.postConcat(align);cc.drawBitmap(source,sourceAlign,paint);
-    boolean detailedCrop=sr!=null&&boost>.15f&&enhanceDistantFaceCrop(source,sourceAlign,cc,sourceDistance,boost);
+    boolean detailedCrop=sr!=null&&(foreground||boost>.15f)
+      &&enhanceAlignedFaceCrop(source,sourceAlign,cc,sourceDistance,boost,foreground);
     status.show("GFPGAN yüz restorasyonu • "+(faceCount+1));fixed=run(face,crop,true);check();if(fixed.getWidth()!=512||fixed.getHeight()!=512)throw new IOException("GFPGAN çıktı boyutu geçersiz");
     Bitmap blended=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);
     try{
      Canvas bc=new Canvas(blended);
      bc.drawBitmap(fixed,0,0,paint);
-     if(detailedCrop)retainDistantTexture(crop,blended,boost);
-    paint.setShader(new RadialGradient(256,285,190+25*boost,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
-    if(detailedCrop&&retainDistantMouth(f,crop,inverse,output,destination,sx,sy,boost))
+     if(detailedCrop)retainDistantTexture(crop,blended,foreground?.50f:boost);
+    paint.setShader(new RadialGradient(256,285,190+25*boost,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(foreground&&detailedCrop?Math.min(170,opacity+20):opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
+    if(detailedCrop&&!foreground&&retainDistantMouth(f,crop,inverse,output,destination,sx,sy,boost))
      enhancedMouths.add(f);
-    backgroundDetail.put(f,boost);
+    backgroundDetail.put(f,foreground&&detailedCrop?.30f:boost);
     faceCount++;
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
   }
@@ -121,11 +123,13 @@ final class Engine implements AutoCloseable {
    preserveEyes(face,source,output,destination,sx,sy,boost==null?0:boost);
   }
  }
- private boolean enhanceDistantFaceCrop(Bitmap source,Matrix sourceAlign,Canvas destination,float eyeDistance,float boost)throws Exception{
-  // Process the original face crop at its own resolution before feeding it to the face model.
-  int edge=Math.max(48,Math.min(192,Math.round(eyeDistance*4.1f)));
+ private boolean enhanceAlignedFaceCrop(Bitmap source,Matrix sourceAlign,Canvas destination,
+                                        float eyeDistance,float boost,boolean foreground)throws Exception{
+  // A larger local input retains the source detail of a close face. Tile it to bound memory.
+  int edge=foreground?Math.max(144,Math.min(304,Math.round(eyeDistance*4.1f)))
+    :Math.max(48,Math.min(192,Math.round(eyeDistance*4.1f)));
   Bitmap input=Bitmap.createBitmap(edge,edge,Bitmap.Config.ARGB_8888);
-  Bitmap detail=null;
+  Bitmap refined=null;
   try {
    Canvas crop=new Canvas(input);
    crop.drawColor(Color.GRAY);
@@ -133,11 +137,17 @@ final class Engine implements AutoCloseable {
    align.postScale(edge/512f,edge/512f);
    Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
    crop.drawBitmap(source,align,paint);
-   status.show("Uzaktaki yüz ayrıntıları işleniyor");
+   status.show(foreground?"Yakın yüz ayrıntıları işleniyor":"Uzaktaki yüz ayrıntıları işleniyor");
    sr=shared("bsrgan.onnx");
-   detail=run(sr,input,false);
-   paint.setAlpha(Math.round(180+70*boost));
-   destination.drawBitmap(detail,null,new Rect(0,0,512,512),paint);
+   if(edge<=192){
+    refined=run(sr,input,false);
+   }else{
+    refined=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);
+    renderFaceTiles(input,refined,paint);
+   }
+   paint.setAlpha(foreground?Math.round(178-56*HybridPixels.clamp((eyeDistance-70)/65))
+     :Math.round(180+70*boost));
+   destination.drawBitmap(refined,null,new Rect(0,0,512,512),paint);
    return true;
   } catch(OrtException|IOException error){
    check();
@@ -145,7 +155,30 @@ final class Engine implements AutoCloseable {
    return false;
   } finally {
    input.recycle();
-   if(detail!=null)detail.recycle();
+   if(refined!=null)refined.recycle();
+  }
+ }
+
+ private void renderFaceTiles(Bitmap input,Bitmap refined,Paint paint)throws Exception{
+  Canvas output=new Canvas(refined);
+  int edge=input.getWidth(),tile=152,pad=14;
+  for(int y=0;y<edge;y+=tile)for(int x=0;x<edge;x+=tile){
+   int r=Math.min(edge,x+tile),b=Math.min(edge,y+tile);
+   int left=Math.max(0,x-pad),top=Math.max(0,y-pad);
+   int right=Math.min(edge,r+pad),bottom=Math.min(edge,b+pad);
+   Bitmap patch=Bitmap.createBitmap(input,left,top,right-left,bottom-top),detail=null;
+   try{
+    detail=run(sr,patch,false);
+    if(detail.getWidth()!=patch.getWidth()*4||detail.getHeight()!=patch.getHeight()*4)
+     throw new IOException("Yerel yüz motoru çıktı boyutu geçersiz");
+    Rect from=new Rect((x-left)*4,(y-top)*4,(r-left)*4,(b-top)*4);
+    Rect to=new Rect(Math.round(x*512f/edge),Math.round(y*512f/edge),
+      Math.round(r*512f/edge),Math.round(b*512f/edge));
+    output.drawBitmap(detail,from,to,paint);
+   }finally{
+    if(detail!=null)detail.recycle();
+    if(patch!=input)patch.recycle();
+   }
   }
  }
 
@@ -229,7 +262,7 @@ final class Engine implements AutoCloseable {
   blendAlignedFeature(crop,inverse,output,cx,cy,width*.70f,Math.max(width*.26f,depth*1.55f),angle,
     new int[]{0xffffffff,0xf2ffffff,0x00ffffff},new float[]{0,.59f,1});
   int radius=Math.max(1,Math.min(3,Math.round(width/26f)));
-  sharpenEllipse(image,cx,cy,width*.54f,Math.max(width*.18f,depth*1.10f),axisX,axisY,radius,.52f+.42f*boost);
+  sharpenEllipse(image,cx,cy,width*.54f,Math.max(width*.18f,depth*1.10f),axisX,axisY,radius,.52f+.42f*boost,true);
   return true;
  }
 
@@ -421,11 +454,11 @@ final class Engine implements AutoCloseable {
   cx+=axisY*distance*.08f;
   cy-=axisX*distance*.08f;
   int radius=Math.max(1,Math.min(4,Math.round(distance/30f)));
-  sharpenEllipse(image,cx,cy,rx,ry,axisX,axisY,radius,HybridPixels.clamp(.43f+.65f*boost));
+  sharpenEllipse(image,cx,cy,rx,ry,axisX,axisY,radius,HybridPixels.clamp(.43f+.65f*boost),false);
  }
 
  private void sharpenEllipse(Bitmap image,float cx,float cy,float rx,float ry,float axisX,float axisY,
-                             int radius,float strength)throws IOException{
+                             int radius,float strength,boolean protectTeeth)throws IOException{
   float extent=(float)Math.hypot(rx,ry)+radius;
   int left=Math.max(0,(int)Math.floor(cx-extent)),top=Math.max(0,(int)Math.floor(cy-extent));
   int right=Math.min(image.getWidth(),(int)Math.ceil(cx+extent));
@@ -444,8 +477,10 @@ final class Engine implements AutoCloseable {
     float feather=HybridPixels.clamp((1-u*u-v*v)*2.2f);
     if(feather==0)continue;
     int i=y*width+x;
-    result[i]=HybridPixels.sharpenFeature(pixels[i],pixels[i-radius],pixels[i+radius],
-      pixels[i-vertical],pixels[i+vertical],feather*strength);
+    int center=pixels[i],a=pixels[i-radius],b=pixels[i+radius],c=pixels[i-vertical],d=pixels[i+vertical];
+    float weight=feather*strength;
+    result[i]=protectTeeth?HybridPixels.sharpenMouthFeature(center,a,b,c,d,weight)
+      :HybridPixels.sharpenFeature(center,a,b,c,d,weight);
    }
   }
   image.setPixels(result,0,width,left,top,width,height);

@@ -55,7 +55,8 @@ final class HybridPixels {
     float r=ch(c,16),g=ch(c,8),b=ch(c,0),light=lum(c);
     float yellow=.91f*Math.max(0,Math.min(56,(r+g)*.5f-b-2))*amount;
     float pink=.42f*Math.max(0,Math.min(18,r-g-2))*amount;
-    float lift=Math.min(29,Math.max(0,244-light)*.37f)*amount;
+    float neutralHighlight=clamp((light-199)/38)*clamp((20-(r-b))/17);
+    float lift=Math.min(29,Math.max(0,244-light)*.37f)*amount*(1-.83f*neutralHighlight);
     int white=rgb(r-yellow*.114f-pink*.701f+lift,
       g-yellow*.114f+pink*.299f+lift,
       b+yellow*.886f+pink*.299f+lift);
@@ -76,6 +77,14 @@ final class HybridPixels {
   float delta=Math.copySign(Math.min(22,Math.abs(sourceDetail)-Math.abs(faceDetail)),sourceDetail)*weight*agreement;
   if(Math.abs(delta)<.5f)return restored;
   return rgb(ch(restored,16)+delta,ch(restored,8)+delta,ch(restored,0)+delta);
+ }
+
+ static int sharpenMouthFeature(int center,int left,int right,int top,int bottom,float weight){
+  // Adding contrast on both sides of an enamel boundary creates a bright rim and a dark gap.
+  float adjacent=Math.max(Math.max(enamelWeight(left),enamelWeight(right)),
+    Math.max(enamelWeight(top),enamelWeight(bottom)));
+  float enamel=Math.max(enamelWeight(center),adjacent*.92f);
+  return sharpenFeature(center,left,right,top,bottom,weight*(1-.90f*enamel));
  }
 
  static int sharpenFeature(int center,int left,int right,int top,int bottom,float weight){
