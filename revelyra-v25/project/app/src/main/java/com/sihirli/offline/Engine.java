@@ -39,9 +39,28 @@ final class Engine implements AutoCloseable {
   try {for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){check();int x1=Math.max(0,x-pad),y1=Math.max(0,y-pad),x2=Math.min(w,x+tile+pad),y2=Math.min(h,y+tile+pad);Bitmap patch=Bitmap.createBitmap(small,x1,y1,x2-x1,y2-y1);Bitmap big=null;try{big=run(sr,patch,false);if(big.getWidth()!=patch.getWidth()*4||big.getHeight()!=patch.getHeight()*4)throw new IOException("Motor çıktı boyutu geçersiz");int rw=Math.min(tile,w-x),rh=Math.min(tile,h-y);c.drawBitmap(big,new Rect((x-x1)*4,(y-y1)*4,(x-x1+rw)*4,(y-y1+rh)*4),new Rect(Math.round(x*tw/(float)w),Math.round(y*th/(float)h),Math.round((x+rw)*tw/(float)w),Math.round((y+rh)*th/(float)h)),p);}finally{if(patch!=small)patch.recycle();if(big!=null)big.recycle();}done++;if(!video)status.show("Görüntü işleniyor • %"+Math.round(8+52f*done/total)+" ("+done+"/"+total+")");}
    float weight=video?.15f:0f;
    if(weight>0){p.setAlpha(Math.round(weight*255));c.drawBitmap(src,null,new Rect(0,0,tw,th),p);}
-   srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video){long fs=android.os.SystemClock.elapsedRealtime();restore(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
+   srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video){long fs=android.os.SystemClock.elapsedRealtime();restoreSourceDetail(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
    return out;
   }catch(Exception|Error ex){out.recycle();throw ex;}finally{if(small!=src)small.recycle();}
+ }
+ void restoreSourceDetail(Bitmap src,Bitmap out)throws IOException{
+  status.show("HD ayrıntılar korunuyor • %94");
+  int w=out.getWidth(),h=out.getHeight();
+  Bitmap ref=scale(src,w,h);
+  int[] prev=new int[w],cur=new int[w],next=new int[w],dst=new int[w];
+  try{
+   ref.getPixels(cur,0,w,0,0,w,1);System.arraycopy(cur,0,prev,0,w);
+   for(int y=0;y<h;y++){
+    check();ref.getPixels(next,0,w,0,Math.min(h-1,y+1),w,1);out.getPixels(dst,0,w,0,y,w,1);
+    for(int x=1;x<w-1;x++){
+     int v=luma(cur[x]),base=(luma(prev[x])+luma(next[x])+luma(cur[x-1])+luma(cur[x+1]))/4;
+     int detail=v-base;int lift=Math.abs(detail)>=3?Math.max(-24,Math.min(24,Math.round(detail*.8f))):0;
+     int c=dst[x];int rr=Math.max(0,Math.min(255,((c>>16)&255)+lift)),gg=Math.max(0,Math.min(255,((c>>8)&255)+lift)),bb=Math.max(0,Math.min(255,(c&255)+lift));
+     dst[x]=0xff000000|(rr<<16)|(gg<<8)|bb;
+    }
+    out.setPixels(dst,0,w,0,y,w,1);int[] t=prev;prev=cur;cur=next;next=t;
+   }
+  }finally{if(ref!=src)ref.recycle();}
  }
  Bitmap natural(Bitmap src)throws Exception {
   int w=src.getWidth(),h=src.getHeight();Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] prev=new int[w],cur=new int[w],next=new int[w],dst=new int[w];
