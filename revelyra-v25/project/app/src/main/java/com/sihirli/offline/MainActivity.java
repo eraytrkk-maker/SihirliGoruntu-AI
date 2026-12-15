@@ -263,7 +263,7 @@ public class MainActivity extends Activity {
  }
  void startProcessing(String q,String mode,boolean faces){
   if(worker!=null||adBusy){js("onError","Başka bir işlem devam ediyor.");return;}if(selected==null){js("onError","Önce dosya seç.");return;}roll();if(remaining(video)<=0){js("onLimit");return;}
-  final Uri input=selected;final boolean v=video;final boolean detail=!v&&"pro".equals(mode);final boolean natural=false;clearResult();started=SystemClock.elapsedRealtime();
+  final Uri input=selected;final boolean v=video;final boolean detail=!v&&"pro".equals(mode);final boolean natural=!v&&"natural".equals(mode);clearResult();started=SystemClock.elapsedRealtime();
   worker=new Thread(()->{File tmp=null;try{report("Görüntü hazırlanıyor");tmp=File.createTempFile("revelyra_",v?".mp4":".png",getCacheDir());String b="",a="",desc;
    try(Engine e=new Engine(this,detail,!v&&faces,this::report,natural)){active=e;e.photoInputCap=detail?320:768;e.originalWeight=detail?.15f:0f;
     if(v){Video.process(this,input,tmp,e,720);desc="Video hazır · Deneysel HD";}
