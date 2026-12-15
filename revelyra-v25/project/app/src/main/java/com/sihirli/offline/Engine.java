@@ -31,7 +31,7 @@ final class Engine implements AutoCloseable {
  static float norm(int x,boolean face){return face?x/127.5f-1:x/255f;}static int rgb(float x,boolean face){return Math.max(0,Math.min(255,Math.round((face?(x+1)*.5f:x)*255)));}
  static Bitmap scale(Bitmap b,int w,int h){return Bitmap.createScaledBitmap(b,Math.max(1,w),Math.max(1,h),true);}
  Bitmap enhance(Bitmap src,int tw,int th,boolean video)throws Exception {
-  long srStart=android.os.SystemClock.elapsedRealtime(); check(); if(!video){status.show("Fotoğraf inceleniyor • %3");detailed=HybridPixels.useHeavy(src.getWidth(),src.getHeight(),detailScore(src));photoInputCap=detailed?640:896;} sr=shared(detailed?"bsrgan.onnx":"fast.onnx"); status.show("Motor hazır • %5"); int maxInput=video?Math.max(2,Math.min(256,(Math.max(tw,th)+3)/4)):photoInputCap;
+  long srStart=android.os.SystemClock.elapsedRealtime(); check(); if(!video){status.show("Fotoğraf inceleniyor • %3");detailed=HybridPixels.useHeavy(src.getWidth(),src.getHeight(),detailScore(src));photoInputCap=detailed?896:1280;} sr=shared(detailed?"bsrgan.onnx":"fast.onnx"); status.show("Motor hazır • %5"); int maxInput=video?Math.max(2,Math.min(256,(Math.max(tw,th)+3)/4)):photoInputCap;
   double k=Math.min(1.0,maxInput/(double)Math.max(src.getWidth(),src.getHeight()));
   Bitmap small=scale(src,(int)Math.round(src.getWidth()*k),(int)Math.round(src.getHeight()*k));
   int w=small.getWidth(),h=small.getHeight(); Bitmap out=Bitmap.createBitmap(tw,th,Bitmap.Config.ARGB_8888);
@@ -39,12 +39,21 @@ final class Engine implements AutoCloseable {
   try {for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){check();int x1=Math.max(0,x-pad),y1=Math.max(0,y-pad),x2=Math.min(w,x+tile+pad),y2=Math.min(h,y+tile+pad);Bitmap patch=Bitmap.createBitmap(small,x1,y1,x2-x1,y2-y1);Bitmap big=null;try{big=run(sr,patch,false);if(big.getWidth()!=patch.getWidth()*4||big.getHeight()!=patch.getHeight()*4)throw new IOException("Motor çıktı boyutu geçersiz");int rw=Math.min(tile,w-x),rh=Math.min(tile,h-y);c.drawBitmap(big,new Rect((x-x1)*4,(y-y1)*4,(x-x1+rw)*4,(y-y1+rh)*4),new Rect(Math.round(x*tw/(float)w),Math.round(y*th/(float)h),Math.round((x+rw)*tw/(float)w),Math.round((y+rh)*th/(float)h)),p);}finally{if(patch!=small)patch.recycle();if(big!=null)big.recycle();}done++;if(!video)status.show("Görüntü işleniyor • %"+Math.round(8+52f*done/total)+" ("+done+"/"+total+")");}
    float weight=video?.15f:0f;
    if(weight>0){p.setAlpha(Math.round(weight*255));c.drawBitmap(src,null,new Rect(0,0,tw,th),p);}
-   srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video){long fs=android.os.SystemClock.elapsedRealtime();restoreSourceDetail(src,out);correctSkinTone(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
+   srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video){long fs=android.os.SystemClock.elapsedRealtime();restoreSourceDetail(src,out);
+    if(restoreFaces){
+     try{restore(src,out);}
+     catch(Exception ex){
+      check();
+      android.util.Log.w("Revelyra","Face restoration unavailable",ex);
+      status.show("Yüz modeli çalışmadı, HD görüntü korunuyor");
+     }
+    }
+    correctSkinTone(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
    return out;
   }catch(Exception|Error ex){out.recycle();throw ex;}finally{if(small!=src)small.recycle();}
  }
  void restoreSourceDetail(Bitmap src,Bitmap out)throws IOException{
-  status.show("HD ayrıntılar korunuyor • %94");
+  status.show("HD ayrıntılar korunuyor • %63");
   int w=out.getWidth(),h=out.getHeight();
   Bitmap ref=scale(src,w,h);
   int[] prev=new int[w],cur=new int[w],next=new int[w],dst=new int[w];
@@ -54,9 +63,20 @@ final class Engine implements AutoCloseable {
     check();ref.getPixels(next,0,w,0,Math.min(h-1,y+1),w,1);out.getPixels(dst,0,w,0,y,w,1);
     for(int x=1;x<w-1;x++){
      int v=luma(cur[x]),base=(luma(prev[x])+luma(next[x])+luma(cur[x-1])+luma(cur[x+1]))/4;
-     int detail=v-base;int lift=Math.abs(detail)>=3?Math.max(-24,Math.min(24,Math.round(detail*.8f))):0;
-     int c=dst[x];int rr=Math.max(0,Math.min(255,((c>>16)&255)+lift)),gg=Math.max(0,Math.min(255,((c>>8)&255)+lift)),bb=Math.max(0,Math.min(255,(c&255)+lift));
-     dst[x]=0xff000000|(rr<<16)|(gg<<8)|bb;
+     int detail=v-base;
+     int gradient=Math.max(Math.abs(luma(cur[x+1])-luma(cur[x-1])),
+                           Math.abs(luma(next[x])-luma(prev[x])));
+     // Anchor strong fabric edges to the source; keep denoising on flat areas.
+     int weight=32+Math.min(136,Math.max(0,gradient-8)*3+Math.max(0,Math.abs(detail)-5)*4);
+     int lift=Integer.signum(detail)*Math.min(6,Math.max(0,Math.abs(detail)-5)/3);
+     int c=dst[x], original=cur[x];
+     int rgb=0xff000000;
+     for(int shift=0;shift<=16;shift+=8){
+      int a=(c>>shift)&255, b=(original>>shift)&255;
+      int channel=(a*(256-weight)+b*weight+128)>>8;
+      rgb|=Math.max(0,Math.min(255,channel+lift))<<shift;
+     }
+     dst[x]=rgb;
     }
     out.setPixels(dst,0,w,0,y,w,1);int[] t=prev;prev=cur;cur=next;next=t;
    }
@@ -68,7 +88,7 @@ final class Engine implements AutoCloseable {
  }
  void restore(Bitmap source,Bitmap output)throws Exception {
   check();status.show("Yüzler algılanıyor • %66");
-  float k=Math.min(1f,1024f/Math.max(source.getWidth(),source.getHeight()));
+  float k=Math.min(1f,1440f/Math.max(source.getWidth(),source.getHeight()));
   Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
   List<Face> found;
   Face contourFace=null;
@@ -319,7 +339,7 @@ final class Engine implements AutoCloseable {
 
  static int faceOpacity(float sourceEyeDistance,float boost){
   float base=45+125*HybridPixels.clamp((90-sourceEyeDistance)/75);
-  return Math.round(Math.min(235,base+99*boost));
+  return Math.round(Math.min(195,Math.max(88,base+75*boost)));
  }
 
  private boolean retainDistantMouth(Face face,Bitmap crop,Matrix inverse,
