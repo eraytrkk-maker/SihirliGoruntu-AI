@@ -36,7 +36,7 @@ final class Engine implements AutoCloseable {
   Bitmap small=scale(src,(int)Math.round(src.getWidth()*k),(int)Math.round(src.getHeight()*k));
   int w=small.getWidth(),h=small.getHeight(); Bitmap out=Bitmap.createBitmap(tw,th,Bitmap.Config.ARGB_8888);
   Canvas c=new Canvas(out);Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);int tile=detailed?224:192,pad=detailed?16:16,total=((w+tile-1)/tile)*((h+tile-1)/tile),done=0;
-  try {for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){check();int x1=Math.max(0,x-pad),y1=Math.max(0,y-pad),x2=Math.min(w,x+tile+pad),y2=Math.min(h,y+tile+pad);Bitmap patch=Bitmap.createBitmap(small,x1,y1,x2-x1,y2-y1);Bitmap big=null;try{big=run(sr,patch,false);if(big.getWidth()!=patch.getWidth()*4||big.getHeight()!=patch.getHeight()*4)throw new IOException("Motor çıktı boyutu geçersiz");int rw=Math.min(tile,w-x),rh=Math.min(tile,h-y);c.drawBitmap(big,new Rect((x-x1)*4,(y-y1)*4,(x-x1+rw)*4,(y-y1+rh)*4),new Rect(Math.round(x*tw/(float)w),Math.round(y*th/(float)h),Math.round((x+rw)*tw/(float)w),Math.round((y+rh)*th/(float)h)),p);}finally{if(patch!=small)patch.recycle();if(big!=null)big.recycle();}done++;if(!video)status.show("Görüntü işleniyor • %"+Math.round(100f*done/total)+" ("+done+"/"+total+")");}
+  try {for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){check();int x1=Math.max(0,x-pad),y1=Math.max(0,y-pad),x2=Math.min(w,x+tile+pad),y2=Math.min(h,y+tile+pad);Bitmap patch=Bitmap.createBitmap(small,x1,y1,x2-x1,y2-y1);Bitmap big=null;try{big=run(sr,patch,false);if(big.getWidth()!=patch.getWidth()*4||big.getHeight()!=patch.getHeight()*4)throw new IOException("Motor çıktı boyutu geçersiz");int rw=Math.min(tile,w-x),rh=Math.min(tile,h-y);c.drawBitmap(big,new Rect((x-x1)*4,(y-y1)*4,(x-x1+rw)*4,(y-y1+rh)*4),new Rect(Math.round(x*tw/(float)w),Math.round(y*th/(float)h),Math.round((x+rw)*tw/(float)w),Math.round((y+rh)*th/(float)h)),p);}finally{if(patch!=small)patch.recycle();if(big!=null)big.recycle();}done++;if(!video)status.show("Görüntü işleniyor • %"+Math.round(8+52f*done/total)+" ("+done+"/"+total+")");}
    float weight=video?.15f:originalWeight;
    if(weight>0){p.setAlpha(Math.round(weight*255));c.drawBitmap(src,null,new Rect(0,0,tw,th),p);}
    if(!video)preserveTexture(src,out);srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video){long fs=android.os.SystemClock.elapsedRealtime();restore(src,out);faceMillis=android.os.SystemClock.elapsedRealtime()-fs;}
@@ -48,7 +48,7 @@ final class Engine implements AutoCloseable {
   try{src.getPixels(cur,0,w,0,0,w,1);System.arraycopy(cur,0,prev,0,w);for(int y=0;y<h;y++){check();src.getPixels(next,0,w,0,Math.min(h-1,y+1),w,1);NaturalPixels.row(prev,cur,next,dst);out.setPixels(dst,0,w,0,y,w,1);int[] t=prev;prev=cur;cur=next;next=t;if(y%128==0)status.show("Doğal doku korunuyor • %"+Math.round(100f*y/h));}restore(src,out);return out;}catch(Exception|Error e){out.recycle();throw e;}
  }
  void restore(Bitmap source,Bitmap output)throws Exception {
-  check();status.show("Yüzler algılanıyor • %90");
+  check();status.show("Yüzler algılanıyor • %66");
   float k=Math.min(1f,1024f/Math.max(source.getWidth(),source.getHeight()));
   Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
   List<Face> found;
@@ -96,7 +96,7 @@ final class Engine implements AutoCloseable {
    int opacity=faceOpacity(sourceDistance,boost);
    Matrix align=new Matrix();if(!align.setPolyToPoly(from,0,new float[]{192.98f,239.95f,318.90f,240.19f},0,2))continue;
    Matrix inverse=new Matrix();if(!align.invert(inverse))continue;
-   if(face==null){status.show("Yüz motoru yükleniyor • %92");face=shared("face.onnx");}
+   if(face==null){status.show("Yüz motoru yükleniyor • %72");face=shared("face.onnx");}
    Bitmap crop=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888),fixed=null;
    try{Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Canvas cc=new Canvas(crop);cc.drawColor(Color.GRAY);Matrix sourceAlign=new Matrix();sourceAlign.setScale(output.getWidth()/(float)source.getWidth(),output.getHeight()/(float)source.getHeight());sourceAlign.postConcat(align);cc.drawBitmap(source,sourceAlign,paint);
     boolean detailedCrop=sr!=null&&(foreground||boost>.15f)
@@ -114,7 +114,7 @@ final class Engine implements AutoCloseable {
     faceCount++;
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
   }
-  status.show("Göz ve ağız dokusu korunuyor • %98");
+  status.show("Göz ve ağız dokusu korunuyor • %94");
   for(Face face:ordered){
    check();
    if(!enhancedMouths.contains(face))

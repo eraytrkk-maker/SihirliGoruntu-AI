@@ -63,9 +63,97 @@ public class MainActivity extends Activity {
  web.loadUrl("https://revelyra.local/index.html");new Thread(()->{deleteModelCache(new File(getFilesDir(),"vosr_models"));}).start();new Thread(()->MobileAds.initialize(this,s->runOnUiThread(()->{if(isDestroyed())return;adsReady=true;initBanner();loadInter();}))).start();}
  static void deleteModelCache(File f){if(f.isDirectory()){File[] children=f.listFiles();if(children!=null)for(File child:children)deleteModelCache(child);}f.delete();}
  void js(String f,Object... args){StringBuilder b=new StringBuilder("window.").append(f).append('(');for(int i=0;i<args.length;i++){if(i>0)b.append(',');Object a=args[i];b.append(a instanceof Boolean||a instanceof Number?a.toString():JSONObject.quote(String.valueOf(a)));}b.append(')');runOnUiThread(()->{if(!isDestroyed())web.evaluateJavascript(b.toString(),null);});}
- boolean enhancementAd,adEarned,adClosed; Runnable pendingPublish,pendingDiscard;
- void settleEnhancement(){if(!enhancementAd||!adClosed||pendingPublish==null)return;Runnable action=adEarned?pendingPublish:pendingDiscard;pendingPublish=null;pendingDiscard=null;enhancementAd=false;action.run();}
- void finishEnhancement(Runnable publish,Runnable discard){if(enhancementAd){pendingPublish=publish;pendingDiscard=discard;settleEnhancement();}else publish.run();}
+ private final Handler photoAdHandler=new Handler(Looper.getMainLooper());
+ private PhotoReward photoReward;
+
+ private final class PhotoReward {
+  final String quality,mode;
+  final boolean faces;
+  RewardedAd ad;
+  boolean presenting,earned,dismissed,lostFocus;
+  final Runnable loadTimeout=()->{
+   if(!presenting)complete("Reklam zamanında yüklenmedi. Tekrar dene.");
+  };
+  final Runnable showTimeout=()->complete("Reklam kapanışı doğrulanamadı. Tekrar dene.");
+  final Runnable dismissedTimeout=()->complete("Reklam tamamlanmadı.");
+  final Runnable returned=()->{
+   if(presenting&&lostFocus&&hasWindowFocus())dismiss();
+  };
+
+  PhotoReward(String quality,String mode,boolean faces){
+   this.quality=quality;
+   this.mode=mode;
+   this.faces=faces;
+  }
+
+  boolean current(){return photoReward==this&&!isDestroyed()&&!isFinishing();}
+
+  void showWhenFocused(){
+   if(!current()||ad==null||presenting||!hasWindowFocus()||adsPaused)return;
+   presenting=true;
+   photoAdHandler.removeCallbacks(loadTimeout);
+   photoAdHandler.postDelayed(showTimeout,120000);
+   js("onPhotoAdStage","Reklam oynatılıyor");
+   ad.setFullScreenContentCallback(new FullScreenContentCallback(){
+    @Override public void onAdDismissedFullScreenContent(){dismiss();}
+    @Override public void onAdFailedToShowFullScreenContent(AdError error){
+     complete(adError("Reklam açılamadı",error));
+    }
+   });
+   try{
+    ad.show(MainActivity.this,reward->{
+     if(!current()||earned)return;
+     earned=true;
+     prefs.edit().putInt("photo_credit",1).apply();
+     if(dismissed)complete(null);
+    });
+   }catch(RuntimeException error){
+    complete("Reklam açılamadı. Tekrar dene.");
+   }
+  }
+
+  void dismiss(){
+   if(!current()||dismissed)return;
+   dismissed=true;
+   if(earned)complete(null);
+   else photoAdHandler.postDelayed(dismissedTimeout,1500);
+  }
+
+  void complete(String error){
+   if(!current())return;
+   photoReward=null;
+   adBusy=false;
+   photoAdHandler.removeCallbacks(loadTimeout);
+   photoAdHandler.removeCallbacks(showTimeout);
+   photoAdHandler.removeCallbacks(dismissedTimeout);
+   photoAdHandler.removeCallbacks(returned);
+   if(error==null)startProcessing(quality,mode,faces);
+   else js("onError",error);
+  }
+ }
+
+ @Override public void onWindowFocusChanged(boolean focused){
+  super.onWindowFocusChanged(focused);
+  PhotoReward attempt=photoReward;
+  if(attempt==null)return;
+  if(!focused){
+   if(attempt.presenting)attempt.lostFocus=true;
+   photoAdHandler.removeCallbacks(attempt.returned);
+  }else if(attempt.presenting&&attempt.lostFocus){
+   photoAdHandler.postDelayed(attempt.returned,1200);
+  }else{
+   attempt.showWhenFocused();
+  }
+ }
+
+ void cancelOperation(){
+  if(photoReward!=null){
+   photoReward.complete("İşlem iptal edildi.");
+   return;
+  }
+  if(active!=null)active.cancelled=true;
+  if(worker!=null)worker.interrupt();
+ }
  boolean testPremium(){return BuildConfig.DEBUG&&prefs.getBoolean("premium_test",false);}
  boolean premiumActive(){return playPremium||testPremium();}
  void setPremiumTest(boolean enabled){
@@ -97,7 +185,7 @@ public class MainActivity extends Activity {
  void exitResult(){if(premiumActive()||!video)return;if(worker!=null||adBusy||result==null||result.equals(lastExitResult))return;lastExitResult=result;exits++;if(exits%2!=0||SystemClock.elapsedRealtime()-lastInter<60000&&lastInter!=0){loadInter();return;}if(inter==null){loadInter();js("onAdMessage","Geçiş reklamı hazır değil.");return;}InterstitialAd ad=inter;inter=null;adBusy=true;js("onAdBusy",true);ad.setFullScreenContentCallback(new FullScreenContentCallback(){@Override public void onAdDismissedFullScreenContent(){adEnd("Geçiş reklamı kapatıldı.");loadInter();}@Override public void onAdFailedToShowFullScreenContent(AdError e){adEnd(adError("Geçiş reklamı açılamadı",e));loadInter();}});lastInter=SystemClock.elapsedRealtime();ad.show(this);}
  void bonus(boolean openPicker){if(premiumActive()){if(openPicker)js("onFreeReward");return;}if(worker!=null||adBusy)return;if(!adsReady){js("onAdMessage","Reklam henüz hazır değil.");return;}adBusy=true;js("onAdBusy",true);RewardedAd.load(this,REWARD_ID,new AdRequest.Builder().build(),new RewardedAdLoadCallback(){@Override public void onAdFailedToLoad(LoadAdError e){adEnd(adError("Ödüllü reklam",e));}@Override public void onAdLoaded(RewardedAd ad){if(isDestroyed()||isFinishing()){adBusy=false;return;}final boolean[] earned={false};ad.setFullScreenContentCallback(new FullScreenContentCallback(){@Override public void onAdDismissedFullScreenContent(){adEnd(earned[0]?"1 fotoğraf geliştirme hakkı eklendi.":"Ödül kazanılmadı.");if(earned[0]&&openPicker)js("onFreeReward");}@Override public void onAdFailedToShowFullScreenContent(AdError e){adEnd(adError("Ödüllü reklam",e));}});ad.show(MainActivity.this,r->{if(earned[0])return;earned[0]=true;roll();prefs.edit().putInt("photo_credit",Math.min(Integer.MAX_VALUE-1,prefs.getInt("photo_credit",0))+1).commit();quota();});}});}
  @Override protected void onPause(){super.onPause();adsPaused=true;if(banner!=null){banner.pause();banner.setVisibility(View.GONE);}}
- @Override protected void onResume(){super.onResume();if(subscription!=null)subscription.refresh(false);adsPaused=false;if(banner!=null){banner.resume();adPage(homeVisible);}}
+ @Override protected void onResume(){super.onResume();if(subscription!=null)subscription.refresh(false);adsPaused=false;if(banner!=null){banner.resume();adPage(homeVisible);}if(photoReward!=null)photoReward.showWhenFocused();}
  void adEnd(String msg){adBusy=false;js("onAdBusy",false);quota();js("onAdMessage",msg);}
  class Bridge {
   @JavascriptInterface public void buySubscription(){runOnUiThread(()->{if(worker==null&&!adBusy)subscription.buy();});}
@@ -107,7 +195,7 @@ public class MainActivity extends Activity {
    try{startActivity(intent);}catch(ActivityNotFoundException e){js("onBillingMessage","Google Play abonelik sayfası açılamadı.");}
   });}
   @JavascriptInterface public void loadSubscription(){runOnUiThread(()->subscription.refresh(false));}
- @JavascriptInterface public void premiumTest(boolean enabled){runOnUiThread(()->setPremiumTest(enabled));} @JavascriptInterface public void adPage(boolean home){runOnUiThread(()->MainActivity.this.adPage(home));} @JavascriptInterface public void exitResult(){runOnUiThread(()->MainActivity.this.exitResult());} @JavascriptInterface public void bonus(boolean openPicker){runOnUiThread(()->MainActivity.this.bonus(false));} @JavascriptInterface public void bonusAndPick(){runOnUiThread(()->MainActivity.this.bonus(true));} @JavascriptInterface public void analyze(int id){runOnUiThread(()->analyzePhoto(id));} @JavascriptInterface public void camera(){runOnUiThread(()->capturePhoto());} @JavascriptInterface public void pick(boolean v){runOnUiThread(()->pickMedia(v));} @JavascriptInterface public void clear(){runOnUiThread(()->{if(worker==null&&!adBusy){selected=null;releaseCapturedPhoto();clearResult();}});} @JavascriptInterface public void develop(String q,String mode,boolean faces){runOnUiThread(()->begin(q,mode,faces));} @JavascriptInterface public void cancel(){runOnUiThread(()->{if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();});} @JavascriptInterface public void whiteLevel(int n){whitePercent=Math.max(0,Math.min(100,n));} @JavascriptInterface public void save(boolean clean,int effect,int amount,boolean jpg,int strength,int light){runOnUiThread(()->requestSave(clean,effect,amount,jpg,strength,light));} @JavascriptInterface public void open(){runOnUiThread(()->openSaved());} @JavascriptInterface public void fullscreen(int effect,int amount,int strength,int light){runOnUiThread(()->full(effect,amount,strength,light));} @JavascriptInterface public void retouch(int teeth,boolean reset){
+ @JavascriptInterface public void premiumTest(boolean enabled){runOnUiThread(()->setPremiumTest(enabled));} @JavascriptInterface public void adPage(boolean home){runOnUiThread(()->MainActivity.this.adPage(home));} @JavascriptInterface public void exitResult(){runOnUiThread(()->MainActivity.this.exitResult());} @JavascriptInterface public void bonus(boolean openPicker){runOnUiThread(()->MainActivity.this.bonus(false));} @JavascriptInterface public void bonusAndPick(){runOnUiThread(()->MainActivity.this.bonus(true));} @JavascriptInterface public void analyze(int id){runOnUiThread(()->analyzePhoto(id));} @JavascriptInterface public void camera(){runOnUiThread(()->capturePhoto());} @JavascriptInterface public void pick(boolean v){runOnUiThread(()->pickMedia(v));} @JavascriptInterface public void clear(){runOnUiThread(()->{if(worker==null&&!adBusy){selected=null;releaseCapturedPhoto();clearResult();}});} @JavascriptInterface public void develop(String q,String mode,boolean faces){runOnUiThread(()->begin(q,mode,faces));} @JavascriptInterface public void cancel(){runOnUiThread(()->cancelOperation());} @JavascriptInterface public void whiteLevel(int n){whitePercent=Math.max(0,Math.min(100,n));} @JavascriptInterface public void save(boolean clean,int effect,int amount,boolean jpg,int strength,int light){runOnUiThread(()->requestSave(clean,effect,amount,jpg,strength,light));} @JavascriptInterface public void open(){runOnUiThread(()->openSaved());} @JavascriptInterface public void fullscreen(int effect,int amount,int strength,int light){runOnUiThread(()->full(effect,amount,strength,light));} @JavascriptInterface public void retouch(int teeth,boolean reset){
   runOnUiThread(()->applyRetouch(teeth,reset));
  } @JavascriptInterface public void refresh(){runOnUiThread(()->quota());} }
  void analyzePhoto(int id){final Uri input=selected;if(input==null||video){js("onAnalysis",id,"Fotoğraf seçilemedi.",true);return;}new Thread(()->{Bitmap b=null,small=null;com.google.mlkit.vision.face.FaceDetector detector=null;try{b=decode(input,800);small=Engine.scale(b,Math.max(1,Math.round(b.getWidth()*Math.min(1f,256f/Math.max(b.getWidth(),b.getHeight())))),Math.max(1,Math.round(b.getHeight()*Math.min(1f,256f/Math.max(b.getWidth(),b.getHeight())))));int w=small.getWidth(),h=small.getHeight();double sum=0,ls=0,lss=0;int n=0;for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){float c=Retouch.lum(small.getPixel(x,y));double lap=4*c-Retouch.lum(small.getPixel(x-1,y))-Retouch.lum(small.getPixel(x+1,y))-Retouch.lum(small.getPixel(x,y-1))-Retouch.lum(small.getPixel(x,y+1));sum+=c;ls+=lap;lss+=lap*lap;n++;}StringBuilder msg=new StringBuilder();boolean warn=false;double mean=sum/Math.max(1,n),variance=lss/Math.max(1,n)-Math.pow(ls/Math.max(1,n),2);if(mean<48||mean>220){msg.append("• Işık koşulları zor; ayrıntılar sınırlı olabilir.\n");warn=true;}if(variance<35){msg.append("• Netlik düşük olabilir; kayıp ayrıntılar geri gelmeyebilir.\n");warn=true;}if(Math.min(b.getWidth(),b.getHeight())<160){msg.append("• Görüntü küçük; detaylar sınırlı olabilir.\n");warn=true;}detector=com.google.mlkit.vision.face.FaceDetection.getClient(new com.google.mlkit.vision.face.FaceDetectorOptions.Builder().setPerformanceMode(com.google.mlkit.vision.face.FaceDetectorOptions.PERFORMANCE_MODE_FAST).setMinFaceSize(.08f).build());java.util.List<com.google.mlkit.vision.face.Face> faces=com.google.android.gms.tasks.Tasks.await(detector.process(com.google.mlkit.vision.common.InputImage.fromBitmap(b,0)),8,java.util.concurrent.TimeUnit.SECONDS);if(faces.isEmpty()){msg.append("• Yüz algılanmadı. Genel HD geliştirme kullanılabilir; yüz restorasyonu uygulanmayabilir.");warn=true;}else{boolean angle=false;for(com.google.mlkit.vision.face.Face f:faces)if(Math.abs(f.getHeadEulerAngleY())>35||Math.abs(f.getHeadEulerAngleZ())>35)angle=true;msg.append("• ").append(faces.size()).append(" yüz algılandı.");if(angle){msg.append("\n• Yüz açısı restorasyonu sınırlayabilir.");warn=true;}}if(!warn)msg.append("\n• Ön analizde belirgin uyum sorunu bulunmadı.");js("onAnalysis",id,msg.toString(),warn);}catch(Exception e){js("onAnalysis",id,"Ön analiz tamamlanamadı. Genel geliştirmeyi deneyebilirsiniz.",true);}finally{if(detector!=null)detector.close();if(small!=null&&small!=b)small.recycle();if(b!=null)b.recycle();}}).start();}
@@ -153,32 +241,36 @@ public class MainActivity extends Activity {
  static int[] dimensions(int w,int h,int q,boolean even){double f=Math.min(q/(double)Math.min(w,h),(q*16.0/9)/Math.max(w,h));int ow=Math.max(2,(int)Math.round(w*f)),oh=Math.max(2,(int)Math.round(h*f));if(even){ow-=ow%2;oh-=oh%2;}return new int[]{ow,oh};}
  void report(String s){android.util.Log.d("Revelyra",s);js("onEngineProgress",s,(SystemClock.elapsedRealtime()-started)/1000);}
  void begin(String q,String mode,boolean faces){
-  if(worker!=null||adBusy||enhancementAd){js("onError","Başka bir işlem devam ediyor.");return;}
+  if(worker!=null||adBusy){js("onError","Başka bir işlem devam ediyor.");return;}
   if(selected==null){js("onError","Önce dosya seç.");return;}
-  if(video||premiumActive()){startProcessing(q,mode,faces);return;}
+  if(video||premiumActive()||remaining(false)>0){startProcessing(q,mode,faces);return;}
   if(!adsReady){js("onError","Reklam hazırlanıyor. Tekrar dene.");return;}
-  adBusy=true;adEarned=false;adClosed=false;js("onProgress","Reklam hazırlanıyor");
+  PhotoReward attempt=new PhotoReward(q,mode,faces);
+  photoReward=attempt;
+  adBusy=true;
+  js("onPhotoAdStage","Reklam hazırlanıyor");
+  photoAdHandler.postDelayed(attempt.loadTimeout,20000);
   RewardedAd.load(this,REWARD_ID,new AdRequest.Builder().build(),new RewardedAdLoadCallback(){
-   @Override public void onAdFailedToLoad(LoadAdError e){adBusy=false;js("onError",adError("Reklam yüklenemedi",e));}
-   @Override public void onAdLoaded(RewardedAd ad){if(isDestroyed()||isFinishing()){adBusy=false;return;}
-    ad.setFullScreenContentCallback(new FullScreenContentCallback(){
-     @Override public void onAdShowedFullScreenContent(){enhancementAd=true;startProcessing(q,mode,faces);}
-     @Override public void onAdDismissedFullScreenContent(){adBusy=false;adClosed=true;if(!enhancementAd){js("onError","Reklam tamamlanmadı.");return;}if(!adEarned){if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();}else if(pendingPublish==null)js("onProgress","Reklam tamamlandı; fotoğraf hazırlanıyor");settleEnhancement();}
-     @Override public void onAdFailedToShowFullScreenContent(AdError e){adBusy=false;adClosed=true;if(enhancementAd){if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();settleEnhancement();}else js("onError",adError("Reklam açılamadı",e));}
-    });ad.show(MainActivity.this,reward->{if(!adEarned){adEarned=true;prefs.edit().putInt("photo_credit",1).apply();}});
+   @Override public void onAdFailedToLoad(LoadAdError error){
+    attempt.complete(adError("Reklam yüklenemedi",error));
+   }
+   @Override public void onAdLoaded(RewardedAd ad){
+    if(!attempt.current())return;
+    attempt.ad=ad;
+    attempt.showWhenFocused();
    }
   });
  }
  void startProcessing(String q,String mode,boolean faces){
-  if(worker!=null||(adBusy&&!enhancementAd)){js("onError","Başka bir işlem devam ediyor.");return;}if(selected==null){js("onError","Önce dosya seç.");return;}roll();if(!enhancementAd&&remaining(video)<=0){js("onLimit");return;}
+  if(worker!=null||adBusy){js("onError","Başka bir işlem devam ediyor.");return;}if(selected==null){js("onError","Önce dosya seç.");return;}roll();if(remaining(video)<=0){js("onLimit");return;}
   final Uri input=selected;final boolean v=video;final boolean detail=!v&&"pro".equals(mode);final boolean natural=false;clearResult();started=SystemClock.elapsedRealtime();
   worker=new Thread(()->{File tmp=null;try{report("Görüntü hazırlanıyor");tmp=File.createTempFile("revelyra_",v?".mp4":".png",getCacheDir());String b="",a="",desc;
    try(Engine e=new Engine(this,detail,!v&&faces,this::report,natural)){active=e;e.photoInputCap=detail?320:768;e.originalWeight=detail?.15f:0f;
     if(v){Video.process(this,input,tmp,e,720);desc="Video hazır · Deneysel HD";}
-    else{Bitmap src=decode(input,3072);Bitmap out=null;try{int longEdge=Math.max(src.getWidth(),src.getHeight());int target=natural?longEdge:Math.max(longEdge,Math.min(detail?2048:3072,longEdge*4));double f=target/(double)longEdge;int w=Math.max(2,(int)Math.round(src.getWidth()*f)),h=Math.max(2,(int)Math.round(src.getHeight()*f));out=natural?e.natural(src):e.enhance(src,w,h,false);double delta=comparePixels(src,out);if(!natural&&delta<0.05)throw new IOException("Motor çıktısı orijinalden yeterince farklı değil (Δ "+String.format(java.util.Locale.US,"%.2f",delta)+")");try(OutputStream os=new FileOutputStream(tmp)){if(!out.compress(Bitmap.CompressFormat.PNG,100,os))throw new IOException("Fotoğraf yazılamadı");}b=previewFile(src,"preview-before.jpg");a=previewFile(out,"preview-after.png");desc="BSRGAN: "+e.srMillis/1000+" sn · GFPGAN: "+e.faceMillis/1000+" sn · "+src.getWidth()+"×"+src.getHeight()+" → "+w+"×"+h+" · "+(natural?"Doğal doku (yerel filtre)":detail?"BSRGAN x4":"RealESRGAN general x4v3")+" · "+(faces?"GFPGAN: "+e.faceCount+" yüz":"Yüz restorasyonu kapalı")+" · Δ "+String.format(java.util.Locale.US,"%.2f",delta);}finally{src.recycle();if(out!=null)out.recycle();}}
+    else{Bitmap src=decode(input,3072);Bitmap out=null;try{int longEdge=Math.max(src.getWidth(),src.getHeight());int target=natural?longEdge:Math.max(longEdge,Math.min(detail?2048:3072,longEdge*4));double f=target/(double)longEdge;int w=Math.max(2,(int)Math.round(src.getWidth()*f)),h=Math.max(2,(int)Math.round(src.getHeight()*f));out=natural?e.natural(src):e.enhance(src,w,h,false);double delta=comparePixels(src,out);if(!natural&&delta<0.05)throw new IOException("Motor çıktısı orijinalden yeterince farklı değil (Δ "+String.format(java.util.Locale.US,"%.2f",delta)+")");report("Sonuç hazırlanıyor • %97");try(OutputStream os=new FileOutputStream(tmp)){if(!out.compress(Bitmap.CompressFormat.PNG,100,os))throw new IOException("Fotoğraf yazılamadı");}b=previewFile(src,"preview-before.jpg");a=previewFile(out,"preview-after.png");desc="BSRGAN: "+e.srMillis/1000+" sn · GFPGAN: "+e.faceMillis/1000+" sn · "+src.getWidth()+"×"+src.getHeight()+" → "+w+"×"+h+" · "+(natural?"Doğal doku (yerel filtre)":detail?"BSRGAN x4":"RealESRGAN general x4v3")+" · "+(faces?"GFPGAN: "+e.faceCount+" yüz":"Yüz restorasyonu kapalı")+" · Δ "+String.format(java.util.Locale.US,"%.2f",delta);}finally{src.recycle();if(out!=null)out.recycle();}}
     e.check();}
-   if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");final File finished=tmp;final String beforeData=b,afterData=a,message=desc;android.util.Log.i("Revelyra",message);tmp=null;runOnUiThread(()->{worker=null;active=null;if(isDestroyed()){finished.delete();return;}finishEnhancement(()->{consume(v);counted=true;result=finished;before=beforeData;after=afterData;quota();js("onResult",before,after,"0",v);},()->{finished.delete();js("onError","Reklam tamamlanmadı. Fotoğrafı tekrar netleştirebilirsin.");});});
-  }catch(Throwable e){runOnUiThread(()->{worker=null;active=null;finishEnhancement(()->js("onError",e instanceof OutOfMemoryError?"Telefon belleği yetersiz. Standart modu dene.":"İşlem tamamlanamadı: "+reason(e)+". Hakkın düşmedi."),()->js("onError","Reklam tamamlanmadı."));});}finally{if(tmp!=null)tmp.delete();}});worker.start();
+   if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");final File finished=tmp;final String beforeData=b,afterData=a,message=desc;android.util.Log.i("Revelyra",message);tmp=null;runOnUiThread(()->{worker=null;active=null;if(isDestroyed()){finished.delete();return;}consume(v);counted=true;result=finished;before=beforeData;after=afterData;quota();js("onResult",before,after,"0",v);});
+  }catch(Throwable e){runOnUiThread(()->{worker=null;active=null;js("onError",e instanceof OutOfMemoryError?"Telefon belleği yetersiz. Standart modu dene.":"İşlem tamamlanamadı: "+reason(e));});}finally{if(tmp!=null)tmp.delete();}});worker.start();
  }
  static double comparePixels(Bitmap src,Bitmap out){
   // Compare against ordinary bilinear resizing at matching output coordinates.
@@ -258,5 +350,5 @@ public class MainActivity extends Activity {
  return new WebResourceResponse("image/png",null,new ByteArrayInputStream(data.toByteArray()));}finally{adjusted.recycle();}
 }if("https://revelyra.local/original".equals(r.getUrl().toString())&&original!=null){Bitmap src=decode(original,3072);try{ByteArrayOutputStream bytes=new ByteArrayOutputStream();if(!src.compress(Bitmap.CompressFormat.PNG,100,bytes))throw new IOException("Original preview failed");return new WebResourceResponse("image/png",null,new ByteArrayInputStream(bytes.toByteArray()));}finally{src.recycle();}}}catch(Exception ignored){}return null;}});layout.addView(w,new LinearLayout.LayoutParams(-1,0,1));int ef=Math.max(0,Math.min(6,effect));float fraction=Math.max(0,Math.min(100,amount))/100f;StringBuilder matrix=new StringBuilder();for(int j=0;j<20;j++){float val=Effects.MATRICES[0][j]+fraction*(Effects.MATRICES[ef][j]-Effects.MATRICES[0][j]);matrix.append(j%5==4?val/255f:val).append(' ');}String lightTable=Effects.lightTable(light);w.loadDataWithBaseURL("https://revelyra.local/","<meta name=viewport content='width=device-width,initial-scale=1'><style>body{margin:0;background:#07080e;color:white;font:14px system-ui}#c{position:fixed;inset:0;--p:50%;touch-action:none}img{position:absolute;width:100%;height:100%;object-fit:contain}#old{clip-path:inset(0 calc(100% - var(--p)) 0 0)}#line{position:absolute;left:var(--p);top:0;bottom:0;width:2px;background:#efc58c;pointer-events:none}#line:after{content:'‹ ›';position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:#efc58c;color:#362417;width:40px;height:40px;display:grid;place-items:center}input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0}span{position:absolute;top:12px;background:#0009;padding:8px;border-radius:8px;pointer-events:none}</style><svg width='0' height='0' style='position:absolute'><filter id='fx' color-interpolation-filters='sRGB'><feColorMatrix type='matrix' values='"+matrix+"'/><feComponentTransfer><feFuncR type='table' tableValues='"+lightTable+"'/><feFuncG type='table' tableValues='"+lightTable+"'/><feFuncB type='table' tableValues='"+lightTable+"'/></feComponentTransfer></filter></svg><div id='c'><div style='position:absolute;inset:0;filter:url(#fx)'><img src='original'><img style='opacity:"+Math.max(0,Math.min(100,strength))/100f+"' src='full.png'></div><img id='old' src='original'><div id='line'></div><span style='left:12px'>ÖNCE</span><span style='right:12px'>SONRA</span><input id='r' type='range' min='0' max='100' value='50' aria-label='Karşılaştırma çizgisi' oninput='c.style.setProperty(\"--p\",this.value+\"%\")'></div><script>const c=document.getElementById('c'),r=document.getElementById('r'),old=document.getElementById('old'),layer=c.firstElementChild;const mask=document.createElement('div');mask.style.cssText='position:absolute;inset:0;overflow:hidden;pointer-events:none';c.insertBefore(mask,old);mask.appendChild(old);old.style.clipPath='none';r.style.display='none';let z=1,tx=0,ty=0,p=50,points=new Map(),kind='',last=null,pinch=null,tap=0,moved=false;function paint(){let bx=(z-1)*c.clientWidth/2,by=(z-1)*c.clientHeight/2;tx=Math.max(-bx,Math.min(bx,tx));ty=Math.max(-by,Math.min(by,ty));let tr='translate('+tx+'px,'+ty+'px) scale('+z+')';layer.style.transform=tr;old.style.transform=tr;mask.style.clipPath='inset(0 '+(100-p)+'% 0 0)';c.style.setProperty('--p',p+'%');}function xy(e){let b=c.getBoundingClientRect();return {x:e.clientX-b.left,y:e.clientY-b.top}}function pair(){let [a,b]=Array.from(points.values());return {x:(a.x+b.x)/2-c.clientWidth/2,y:(a.y+b.y)/2-c.clientHeight/2,d:Math.hypot(a.x-b.x,a.y-b.y)}}c.addEventListener('pointerdown',e=>{e.preventDefault();let a=xy(e);points.set(e.pointerId,a);c.setPointerCapture(e.pointerId);if(points.size===1){last=a;moved=false;kind=Math.abs(a.x-p*c.clientWidth/100)<30?'line':z>1?'pan':'line';}else if(points.size===2){pinch={...pair(),z,tx,ty};kind='pinch';moved=true;}});c.addEventListener('pointermove',e=>{if(!points.has(e.pointerId))return;e.preventDefault();let a=xy(e);points.set(e.pointerId,a);if(points.size===2&&pinch){let b=pair(),next=Math.max(1,Math.min(6,pinch.z*b.d/Math.max(1,pinch.d))),k=next/pinch.z;tx=b.x-(pinch.x-pinch.tx)*k;ty=b.y-(pinch.y-pinch.ty)*k;z=next;}else if(points.size===1&&last){if(Math.hypot(a.x-last.x,a.y-last.y)>2)moved=true;if(kind==='pan'){tx+=a.x-last.x;ty+=a.y-last.y;}else if(kind==='line'&&moved)p=Math.max(0,Math.min(100,a.x/c.clientWidth*100));last=a;}paint();});function up(e){points.delete(e.pointerId);if(points.size===1){last=Array.from(points.values())[0];kind=z>1?'pan':'line';pinch=null;moved=true;}else if(!points.size){if(!moved&&e.type==='pointerup'){let now=Date.now();if(now-tap<300){z=z>1?1:2.5;tx=ty=0;paint();tap=0;}else tap=now;}kind='';last=null;pinch=null;}}c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up);paint();</script>","text/html","UTF-8",null);d.setOnDismissListener(x->w.destroy());d.setContentView(layout);d.show();}}
  @Override public void onBackPressed(){if(worker!=null||adBusy)return;js("goHome");}
- @Override protected void onDestroy(){if(subscription!=null)subscription.close();if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();clearResult();if(banner!=null){banner.destroy();banner=null;}inter=null;web.destroy();super.onDestroy();}
+ @Override protected void onDestroy(){photoAdHandler.removeCallbacksAndMessages(null);photoReward=null;if(subscription!=null)subscription.close();if(active!=null)active.cancelled=true;if(worker!=null)worker.interrupt();clearResult();if(banner!=null){banner.destroy();banner=null;}inter=null;web.destroy();super.onDestroy();}
 }

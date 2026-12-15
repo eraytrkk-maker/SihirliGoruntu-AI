@@ -249,9 +249,18 @@ function showOperation(title,detail,enhancing=false){
  $('progressText').textContent=translate(detail);
  show('progress');
 }
+function onPhotoAdStage(message){
+ $('progressNumber').hidden=true;
+ $('progressBar').parentElement.hidden=true;
+ $('progressTitle').textContent=translate(message);
+ $('progressText').textContent='';
+}
 function onEngineProgress(message,seconds){
+ $('progressNumber').hidden=false;
+ $('progressBar').parentElement.hidden=false;
+ $('progressTitle').textContent=translate('Görüntü netleşiyor');
  const match=message.match(/%(\d+)|(\d+)%/);
- const stage=message.includes('yüz')||message.includes('Yüz')||message.includes('Göz ve ağız dokusu')?'Yüz detayları korunuyor':'Fotoğraf netleştiriliyor';
+ const stage=message.startsWith('Sonuç')?'Sonuç hazırlanıyor':message.includes('yüz')||message.includes('Yüz')||message.includes('Göz ve ağız dokusu')?'Yüz detayları korunuyor':'Fotoğraf netleştiriliyor';
  onProgress(translate(stage)+' · '+seconds+' '+translate('sn')+(match?' · %'+(match[1]||match[2]):''));
  if(!isVideo)$('progressText').textContent=translate(stage)+' · '+seconds+' '+translate('sn');
 }
@@ -396,7 +405,7 @@ const draw=()=>{
  $('progressNumber').textContent='%'+shown;$('progressBar').style.width=shown+'%'; };
 const stop=()=>{clearInterval(timer);timer=null;active=false;};
 const oldDevelop=develop,oldProgress=onProgress,oldResult=onResult,oldError=onError;
-develop=function(){if(busy||!selected||analysisPending)return;oldDevelop();if(!busy||$('progress').hidden)return;stop();active=true;shown=0;target=0;draw();timer=setInterval(()=>{if(!active||!busy||$('progress').hidden){stop();return}target=Math.max(target,Math.min(95,shown+1));shown=Math.min(99,shown+Math.max(1,Math.ceil((target-shown)/5)));draw()},650);};
+develop=function(){if(busy||!selected||analysisPending)return;oldDevelop();if(!busy||$('progress').hidden)return;stop();active=true;shown=0;target=0;draw();timer=setInterval(()=>{if(!active||!busy||$('progress').hidden){stop();return}if(shown<target){shown=Math.min(target,shown+Math.max(1,Math.ceil((target-shown)/5)));draw()}},650);};
 onProgress=function(msg){oldProgress(msg);if(active){target=Math.max(target,lastPercent);draw();}};
 onResult=function(...args){if(!active){oldResult(...args);return}stop();shown=100;draw();
  if(!args[3]&&args[1]&&!$('progressPhoto').hidden)setProgressPhoto(args[1]);
