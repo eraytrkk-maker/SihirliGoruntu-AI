@@ -66,8 +66,20 @@ final class HybridPixels {
   return changed;
  }
 
+ static float detailSignal(int center,int left,int right,int top,int bottom){
+  return lum(center)-(lum(left)+lum(right)+lum(top)+lum(bottom))*.25f;
+ }
+
+ static int retainDetail(int restored,int observed,float sourceDetail,float faceDetail,float weight){
+  if(weight<=0||Math.abs(sourceDetail)<=Math.abs(faceDetail)||sourceDetail*faceDetail<-8)return restored;
+  float agreement=clamp((40-Math.abs(lum(observed)-lum(restored)))/28);
+  float delta=Math.copySign(Math.min(22,Math.abs(sourceDetail)-Math.abs(faceDetail)),sourceDetail)*weight*agreement;
+  if(Math.abs(delta)<.5f)return restored;
+  return rgb(ch(restored,16)+delta,ch(restored,8)+delta,ch(restored,0)+delta);
+ }
+
  static int sharpenFeature(int center,int left,int right,int top,int bottom,float weight){
-  float detail=lum(center)-(lum(left)+lum(right)+lum(top)+lum(bottom))*.25f;
+  float detail=detailSignal(center,left,right,top,bottom);
   float magnitude=Math.abs(detail);
   float delta=Math.copySign(Math.min(17,Math.max(0,magnitude-1.75f)*.95f),detail)*weight;
   if(Math.abs(delta)<.5f)return center;

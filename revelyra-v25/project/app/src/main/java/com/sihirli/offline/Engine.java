@@ -97,13 +97,14 @@ final class Engine implements AutoCloseable {
    if(face==null){status.show("Yüz motoru yükleniyor • %92");face=shared("face.onnx");}
    Bitmap crop=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888),fixed=null;
    try{Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Canvas cc=new Canvas(crop);cc.drawColor(Color.GRAY);Matrix sourceAlign=new Matrix();sourceAlign.setScale(output.getWidth()/(float)source.getWidth(),output.getHeight()/(float)source.getHeight());sourceAlign.postConcat(align);cc.drawBitmap(source,sourceAlign,paint);
-    if(sr!=null&&boost>.22f)enhanceDistantFaceCrop(source,sourceAlign,cc,sourceDistance,boost);
+    boolean detailedCrop=sr!=null&&boost>.15f&&enhanceDistantFaceCrop(source,sourceAlign,cc,sourceDistance,boost);
     status.show("GFPGAN yüz restorasyonu • "+(faceCount+1));fixed=run(face,crop,true);check();if(fixed.getWidth()!=512||fixed.getHeight()!=512)throw new IOException("GFPGAN çıktı boyutu geçersiz");
     Bitmap blended=Bitmap.createBitmap(512,512,Bitmap.Config.ARGB_8888);
     try{
      Canvas bc=new Canvas(blended);
      bc.drawBitmap(fixed,0,0,paint);
-    paint.setShader(new RadialGradient(256,285,190,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
+     if(detailedCrop)retainDistantTexture(crop,blended,boost);
+    paint.setShader(new RadialGradient(256,285,190+25*boost,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
     backgroundDetail.put(f,boost);
     faceCount++;
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
@@ -116,7 +117,7 @@ final class Engine implements AutoCloseable {
    preserveEyes(face,source,output,destination,sx,sy,boost==null?0:boost);
   }
  }
- private void enhanceDistantFaceCrop(Bitmap source,Matrix sourceAlign,Canvas destination,float eyeDistance,float boost)throws Exception{
+ private boolean enhanceDistantFaceCrop(Bitmap source,Matrix sourceAlign,Canvas destination,float eyeDistance,float boost)throws Exception{
   // Process the original face crop at its own resolution before feeding it to the face model.
   int edge=Math.max(48,Math.min(192,Math.round(eyeDistance*4.1f)));
   Bitmap input=Bitmap.createBitmap(edge,edge,Bitmap.Config.ARGB_8888);
@@ -129,15 +130,44 @@ final class Engine implements AutoCloseable {
    Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
    crop.drawBitmap(source,align,paint);
    status.show("Uzaktaki yüz ayrıntıları işleniyor");
+   sr=shared("bsrgan.onnx");
    detail=run(sr,input,false);
-   paint.setAlpha(Math.round(150+85*boost));
+   paint.setAlpha(Math.round(180+70*boost));
    destination.drawBitmap(detail,null,new Rect(0,0,512,512),paint);
+   return true;
   } catch(OrtException|IOException error){
    check();
    android.util.Log.w("Revelyra","Local face upscale unavailable",error);
+   return false;
   } finally {
    input.recycle();
    if(detail!=null)detail.recycle();
+  }
+ }
+
+ private void retainDistantTexture(Bitmap detail,Bitmap face,float boost)throws IOException{
+  // Recover fine edges from the dedicated upscale after the face model has smoothed them.
+  int w=face.getWidth(),h=face.getHeight();
+  int[] src=new int[w*h],restored=new int[w*h];
+  detail.getPixels(src,0,w,0,0,w,h);
+  face.getPixels(restored,0,w,0,0,w,h);
+  int[] row=new int[w];
+  int radius=3,vertical=radius*w;
+  for(int y=radius;y<h-radius;y++){
+   check();
+   int start=y*w;
+   System.arraycopy(restored,start,row,0,w);
+   float v=(y-273)/160f;
+   for(int x=radius;x<w-radius;x++){
+    float u=(x-256)/168f;
+    float weight=boost*HybridPixels.clamp((1-u*u-v*v)*2.3f);
+    if(weight==0)continue;
+    int i=start+x;
+    float observed=HybridPixels.detailSignal(src[i],src[i-radius],src[i+radius],src[i-vertical],src[i+vertical]);
+    float rendered=HybridPixels.detailSignal(restored[i],restored[i-radius],restored[i+radius],restored[i-vertical],restored[i+vertical]);
+    row[x]=HybridPixels.retainDetail(restored[i],src[i],observed,rendered,weight);
+   }
+   face.setPixels(row,0,w,0,y,w,1);
   }
  }
 
@@ -161,14 +191,14 @@ final class Engine implements AutoCloseable {
  }
 
  static float smallFaceBoost(float sourceEyeDistance,float relativeSize){
-  float backgroundWeight=HybridPixels.clamp((.76f-relativeSize)/.38f);
+  float backgroundWeight=HybridPixels.clamp((.81f-relativeSize)/.43f);
   float detailConfidence=HybridPixels.clamp((sourceEyeDistance-MIN_SOURCE_EYE_DISTANCE)/15f);
   return backgroundWeight*detailConfidence;
  }
 
  static int faceOpacity(float sourceEyeDistance,float boost){
   float base=92+62*HybridPixels.clamp((116-sourceEyeDistance)/78);
-  return Math.round(Math.min(227,base+88*boost));
+  return Math.round(Math.min(235,base+99*boost));
  }
 
  // Copy the original mouth directly into output space, bypassing the 512 px face crop.
@@ -340,11 +370,11 @@ final class Engine implements AutoCloseable {
   float rx=distance*.25f,ry=distance*.15f;
   float direction=dx<0?-1f:1f;
   float axisX=dx/distance*direction,axisY=dy/distance*direction;
-  restoreEyelidShadows(source,enhanced,output,l.x*sx,l.y*sy,distance,axisX,axisY);
-  restoreEyelidShadows(source,enhanced,output,r.x*sx,r.y*sy,distance,axisX,axisY);
+  restoreEyelidShadows(source,enhanced,output,l.x*sx,l.y*sy,distance,axisX,axisY,1-.75f*detailBoost);
+  restoreEyelidShadows(source,enhanced,output,r.x*sx,r.y*sy,distance,axisX,axisY,1-.75f*detailBoost);
   int[] colors={0xf5ffffff,0xeaffffff,0x8cffffff,0x31ffffff,0x0cffffff,0x00ffffff};
   for(int i=0;i<colors.length;i++){
-   int alpha=Math.round((colors[i]>>>24)*(1-.20f*detailBoost));
+   int alpha=Math.round((colors[i]>>>24)*(1-.73f*detailBoost));
    colors[i]=(colors[i]&0x00ffffff)|(alpha<<24);
   }
   float[] stops={0,.23f,.44f,.64f,.84f,1};
@@ -384,7 +414,7 @@ final class Engine implements AutoCloseable {
   image.setPixels(result,0,width,left,top,width,height);
  }
  // Correct new dark spill around the upper lid without softening unchanged skin.
- void restoreEyelidShadows(Bitmap source,Bitmap enhanced,Canvas output,float cx,float cy,float distance,float axisX,float axisY)throws IOException{
+ void restoreEyelidShadows(Bitmap source,Bitmap enhanced,Canvas output,float cx,float cy,float distance,float axisX,float axisY,float strength)throws IOException{
   float lidOffset=distance*.075f;
   cx+=axisY*lidOffset;
   cy-=axisX*lidOffset;
@@ -413,7 +443,7 @@ final class Engine implements AutoCloseable {
      int pixel=originalRow[col];
      float darkness=HybridPixels.lum(pixel)-HybridPixels.lum(enhancedRow[col]);
      float spill=HybridPixels.clamp((darkness-4f)/15f);
-     int alpha=Math.round(((pixel>>>24)&255)*edge*spill);
+     int alpha=Math.round(((pixel>>>24)&255)*edge*spill*strength);
      originalRow[col]=(pixel&0x00ffffff)|(alpha<<24);
     }
     region.setPixels(originalRow,0,width,0,row,width,1);
