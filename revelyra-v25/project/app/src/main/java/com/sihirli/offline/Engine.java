@@ -104,6 +104,26 @@ final class Engine implements AutoCloseable {
     mask[y*w+x]=(byte)Math.round(255*t*t*(3-2*t));
    }
   }
+  int sourceDetail(int x,int y){
+   int i=y*w+x;
+   if(x<4||y<4||x>=w-4||y>=h-4)return source[i];
+   int c=source[i],center=luma(c),lo=center,hi=center,sum=0,far=0;
+   for(int dy=-2;dy<=2;dy+=2)for(int dx=-2;dx<=2;dx+=2){
+    if(dx==0&&dy==0)continue;
+    int near=luma(source[i+dy*w+dx]);
+    lo=Math.min(lo,near);hi=Math.max(hi,near);sum+=near;
+    far+=luma(source[i+2*(dy*w+dx)]);
+   }
+   float high=center-sum*.125f,mid=center-far*.125f;
+   if(hi-lo<3)return c;
+   float raw=.72f*high+.32f*mid;
+   int gain=Math.round(raw*14/(14+Math.abs(raw)));
+   
+   int rgb=c&0xff000000;
+   for(int shift=0;shift<=16;shift+=8)
+    rgb|=Math.max(0,Math.min(255,((c>>shift)&255)+gain))<<shift;
+   return rgb;
+  }
   void apply(int y,int[] row,byte[] protection){
    if(y<y0||y>=y0+h)return;
    for(int x=0;x<w;x++){
@@ -112,8 +132,8 @@ final class Engine implements AutoCloseable {
     int prev=protection[k]&255;
     if(a<=prev)continue;
     protection[k]=(byte)a;
-    if(a==255){row[k]=source[i];continue;}
-    int c=row[k],s=source[i],rgb=c&0xff000000;
+    int local=sourceDetail(x,y-y0);if(a==255){row[k]=local;continue;}
+    int c=row[k],s=local,rgb=c&0xff000000;
     for(int shift=0;shift<=16;shift+=8){
      int old=(c>>shift)&255,orig=(s>>shift)&255;
      rgb|=Math.round(old+(orig-old)*(a-prev)/(float)(255-prev))<<shift;
