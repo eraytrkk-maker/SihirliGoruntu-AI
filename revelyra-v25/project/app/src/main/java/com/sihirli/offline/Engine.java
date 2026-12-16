@@ -18,51 +18,54 @@ final class Engine implements AutoCloseable {
  static OrtSession cachedSr,cachedFace; static String cachedSrName=""; long srMillis,faceMillis; OrtSession sr,face; boolean detailed; final boolean restoreFaces; int photoInputCap=768; float originalWeight=.12f; volatile boolean cancelled; int faceCount=0;
  Engine(Context c, boolean detail, boolean faces, Status s) throws Exception {this(c,detail,faces,s,false);}
  Engine(Context c, boolean detail, boolean faces, Status s,boolean natural) throws Exception {ctx=c;status=s;detailed=detail; restoreFaces=faces;  }
- synchronized static void releaseCache(){if(cachedSr!=null)try{cachedSr.close();}catch(Exception ignored){}if(cachedFace!=null)try{cachedFace.close();}catch(Exception ignored){}cachedSr=null;cachedFace=null;acceleratedSr=null;cachedSrName="";}
- OrtSession shared(String name)throws Exception{synchronized(Engine.class){if(name.equals("face.onnx")){if(cachedFace==null)cachedFace=open(model(name,null));return cachedFace;}if(cachedSr==null||!name.equals(cachedSrName)){if(cachedSr!=null)cachedSr.close();cachedSr=null;acceleratedSr=null;cachedSr=open(model(name,null));cachedSrName=name;}return cachedSr;}}
- private static final Set<String> standardOnly=new HashSet<>();
- private static OrtSession acceleratedSr;
- OrtSession open(File f) throws Exception {
-  String name=f.getName();
-  if(android.os.Process.is64Bit()&&!name.endsWith("face.onnx")&&!standardOnly.contains(name)){
-   try(OrtSession.SessionOptions options=new OrtSession.SessionOptions()){
-    int threads=Math.max(1,Math.min(6,Runtime.getRuntime().availableProcessors()));
-    options.setInterOpNumThreads(1);
-    options.setIntraOpNumThreads(1);
-    options.addConfigEntry("session.intra_op.allow_spinning","0");
-    options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
-    options.addXnnpack(Collections.singletonMap("intra_op_num_threads",Integer.toString(threads)));
-    acceleratedSr=env.createSession(f.getAbsolutePath(),options);
-    return acceleratedSr;
-   }catch(OrtException|RuntimeException ex){
-    standardOnly.add(name);
-    android.util.Log.w("Revelyra","Using standard photo processing",ex);
-   }
+ synchronized static void releaseCache(){if(cachedSr!=null)try{cachedSr.close();}catch(Exception ignored){}if(cachedFace!=null)try{cachedFace.close();}catch(Exception ignored){}cachedSr=null;cachedFace=null;cachedSrName="";}
+ OrtSession shared(String name)throws Exception{synchronized(Engine.class){if(name.equals("face.onnx")){if(cachedFace==null)cachedFace=open(model(name,null));return cachedFace;}if(cachedSr==null||!name.equals(cachedSrName)){if(cachedSr!=null)cachedSr.close();cachedSr=null;cachedSr=open(model(name,null));cachedSrName=name;}return cachedSr;}}
+ // Time real tiles, without rerunning them or changing the input, model or overlap.
+ private static int fastThreads;
+ private static int defaultThreads(){return Math.max(1,Math.min(6,Runtime.getRuntime().availableProcessors()));}
+ private static int threadsFor(File f){
+  return f.getName().endsWith("fast.onnx") && fastThreads>0 ? fastThreads : defaultThreads();
+ }
+ private void useThreads(int count)throws Exception{
+  check();
+  synchronized(Engine.class){
+   if(count==(fastThreads>0?fastThreads:defaultThreads())){fastThreads=count;return;}
+   File file=model("fast.onnx",null);
+   int previous=fastThreads;
+   fastThreads=count;
+   OrtSession replacement;
+   try{replacement=open(file);}
+   catch(Exception ex){fastThreads=previous;check();return;}
+   OrtSession old=cachedSr;
+   cachedSr=sr=replacement;
+   if(old!=null)try{old.close();}catch(OrtException ignored){}
   }
-  try(OrtSession.SessionOptions o=new OrtSession.SessionOptions()){o.setIntraOpNumThreads(Math.max(1,Math.min(6,Runtime.getRuntime().availableProcessors())));o.setInterOpNumThreads(1);o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);return env.createSession(f.getAbsolutePath(),o);}}
+ }
+ private static final class Timing {
+  final int[] choices={defaultThreads(),Math.min(3,defaultThreads()),2};
+  int current, samples, bestThreads;
+  double best=Double.MAX_VALUE, sum;
+  boolean record(long nanos,int pixels){
+   if(current>=choices.length)return false;
+   if(++samples>1)sum+=nanos/(double)pixels;
+   if(samples<3)return false;
+   if(sum<best){best=sum;bestThreads=choices[current];}
+   current++;samples=0;sum=0;
+   return true;
+  }
+  int next(){return current<choices.length?choices[current]:bestThreads;}
+ }
+ private int[] inputPixels;
+ private FloatBuffer inputTensor;
+ private int[] outputPixels;
+ OrtSession open(File f) throws Exception {try(OrtSession.SessionOptions o=new OrtSession.SessionOptions()){o.setIntraOpNumThreads(threadsFor(f));o.setInterOpNumThreads(1);o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);return env.createSession(f.getAbsolutePath(),o);}}
  File model(String name,String ignored) throws Exception {
   File f=new File(ctx.getFilesDir(),"v15_"+name); if(f.exists()&&f.length()>1000000)return f;
   File tmp=new File(ctx.getFilesDir(),"v15_"+name+".part");
   try {status.show("Görüntü motoru hazırlanıyor • %2"); try(InputStream in=ctx.getAssets().open(name);OutputStream out=new FileOutputStream(tmp)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){check();out.write(b,0,n);}} if(tmp.length()<1000000||!tmp.renameTo(f))throw new IOException("Yerleşik motor dosyası geçersiz");return f;}finally{if(tmp.exists())tmp.delete();}
  }
  void check() throws IOException {if(cancelled||Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");}
- Bitmap run(OrtSession session,Bitmap in,boolean isFace)throws Exception{
-  try{return infer(session,in,isFace);}
-  catch(OrtException|IOException|RuntimeException failure){
-   check();
-   synchronized(Engine.class){
-    if(isFace||session!=acceleratedSr||session!=cachedSr)throw failure;
-    String name=cachedSrName;
-    standardOnly.add("v15_"+name);
-    cachedSr=null;acceleratedSr=null;
-    try{session.close();}catch(OrtException ignored){}
-    sr=shared(name);
-    android.util.Log.w("Revelyra","Retrying crop with standard processing",failure);
-   }
-   return infer(sr,in,false);
-  }
- }
- private Bitmap infer(OrtSession session,Bitmap in,boolean isFace)throws Exception{check();int w=in.getWidth(),h=in.getHeight(),n=w*h;int[] px=new int[n];in.getPixels(px,0,w,0,0,w,h);float[] data=new float[n*3];for(int i=0;i<n;i++){int p=px[i];data[i]=norm((p>>16)&255,isFace);data[n+i]=norm((p>>8)&255,isFace);data[2*n+i]=norm(p&255,isFace);}String key=session.getInputNames().iterator().next();try(OnnxTensor t=OnnxTensor.createTensor(env,FloatBuffer.wrap(data),new long[]{1,3,h,w});OrtSession.Result r=session.run(Collections.singletonMap(key,t))){OnnxTensor out=(OnnxTensor)r.get(0);long[] sh=((TensorInfo)out.getInfo()).getShape();if(sh.length!=4||sh[0]!=1||sh[1]!=3||sh[2]<=0||sh[3]<=0)throw new IOException("Motor tensör boyutu geçersiz");int oh=(int)sh[2],ow=(int)sh[3],z=ow*oh;FloatBuffer buf=out.getFloatBuffer();int[] result=new int[z];for(int i=0;i<z;i++){float red=buf.get(i),green=buf.get(z+i),blue=buf.get(2*z+i);if(!Float.isFinite(red)||!Float.isFinite(green)||!Float.isFinite(blue))throw new IOException("Motor geçersiz piksel üretti");result[i]=0xff000000|(rgb(red,isFace)<<16)|(rgb(green,isFace)<<8)|rgb(blue,isFace);}return Bitmap.createBitmap(result,ow,oh,Bitmap.Config.ARGB_8888);}}
+ Bitmap run(OrtSession session,Bitmap in,boolean isFace)throws Exception{check();int w=in.getWidth(),h=in.getHeight(),n=w*h;if(inputPixels==null||inputPixels.length<n){inputPixels=new int[n];inputTensor=ByteBuffer.allocateDirect(n*12).order(ByteOrder.nativeOrder()).asFloatBuffer();}int[] px=inputPixels;in.getPixels(px,0,w,0,0,w,h);FloatBuffer data=inputTensor;data.clear();data.limit(n*3);data=data.slice();for(int i=0;i<n;i++){int p=px[i];data.put(i,norm((p>>16)&255,isFace));data.put(n+i,norm((p>>8)&255,isFace));data.put(2*n+i,norm(p&255,isFace));}String key=session.getInputNames().iterator().next();try(OnnxTensor t=OnnxTensor.createTensor(env,data,new long[]{1,3,h,w});OrtSession.Result r=session.run(Collections.singletonMap(key,t))){OnnxTensor out=(OnnxTensor)r.get(0);long[] sh=((TensorInfo)out.getInfo()).getShape();if(sh.length!=4||sh[0]!=1||sh[1]!=3||sh[2]<=0||sh[3]<=0)throw new IOException("Motor tensör boyutu geçersiz");int oh=(int)sh[2],ow=(int)sh[3],z=ow*oh;FloatBuffer buf=out.getFloatBuffer();if(outputPixels==null||outputPixels.length<z)outputPixels=new int[z];int[] result=outputPixels;for(int i=0;i<z;i++){float red=buf.get(i),green=buf.get(z+i),blue=buf.get(2*z+i);if(!Float.isFinite(red)||!Float.isFinite(green)||!Float.isFinite(blue))throw new IOException("Motor geçersiz piksel üretti");result[i]=0xff000000|(rgb(red,isFace)<<16)|(rgb(green,isFace)<<8)|rgb(blue,isFace);}return Bitmap.createBitmap(result,ow,oh,Bitmap.Config.ARGB_8888);}}
  static float norm(int x,boolean face){return face?x/127.5f-1:x/255f;}static int rgb(float x,boolean face){return Math.max(0,Math.min(255,Math.round((face?(x+1)*.5f:x)*255)));}
  static Bitmap scale(Bitmap b,int w,int h){return Bitmap.createScaledBitmap(b,Math.max(1,w),Math.max(1,h),true);}
  Bitmap enhance(Bitmap src,int tw,int th,boolean video)throws Exception {
@@ -80,7 +83,13 @@ final class Engine implements AutoCloseable {
    }
   }
   int pad=16,total=((w+tile-1)/tile)*((h+tile-1)/tile),done=0;
-  try {for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){check();int x1=Math.max(0,x-pad),y1=Math.max(0,y-pad),x2=Math.min(w,x+tile+pad),y2=Math.min(h,y+tile+pad);Bitmap patch=Bitmap.createBitmap(small,x1,y1,x2-x1,y2-y1);Bitmap big=null;try{big=run(sr,patch,false);if(big.getWidth()!=patch.getWidth()*4||big.getHeight()!=patch.getHeight()*4)throw new IOException("Motor çıktı boyutu geçersiz");int rw=Math.min(tile,w-x),rh=Math.min(tile,h-y);c.drawBitmap(big,new Rect((x-x1)*4,(y-y1)*4,(x-x1+rw)*4,(y-y1+rh)*4),new Rect(Math.round(x*tw/(float)w),Math.round(y*th/(float)h),Math.round((x+rw)*tw/(float)w),Math.round((y+rh)*th/(float)h)),p);}finally{if(patch!=small)patch.recycle();if(big!=null)big.recycle();}done++;if(!video)status.show("Görüntü işleniyor • %"+Math.round(8+52f*done/total)+" ("+done+"/"+total+")");}
+  Timing timing=!video&&!detailed&&total>=10&&defaultThreads()>3&&fastThreads==0?new Timing():null;
+
+  try {for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){check();int x1=Math.max(0,x-pad),y1=Math.max(0,y-pad),x2=Math.min(w,x+tile+pad),y2=Math.min(h,y+tile+pad);Bitmap patch=Bitmap.createBitmap(small,x1,y1,x2-x1,y2-y1);Bitmap big=null;try{long began=System.nanoTime();big=run(sr,patch,false);
+   if(timing!=null&&timing.record(System.nanoTime()-began,patch.getWidth()*patch.getHeight())){
+    useThreads(timing.next());
+   }
+   if(big.getWidth()!=patch.getWidth()*4||big.getHeight()!=patch.getHeight()*4)throw new IOException("Motor çıktı boyutu geçersiz");int rw=Math.min(tile,w-x),rh=Math.min(tile,h-y);c.drawBitmap(big,new Rect((x-x1)*4,(y-y1)*4,(x-x1+rw)*4,(y-y1+rh)*4),new Rect(Math.round(x*tw/(float)w),Math.round(y*th/(float)h),Math.round((x+rw)*tw/(float)w),Math.round((y+rh)*th/(float)h)),p);}finally{if(patch!=small)patch.recycle();if(big!=null)big.recycle();}done++;if(!video)status.show("Görüntü işleniyor • %"+Math.round(8+52f*done/total)+" ("+done+"/"+total+")");}
    float weight=video?.15f:0f;
    if(weight>0){p.setAlpha(Math.round(weight*255));c.drawBitmap(src,null,new Rect(0,0,tw,th),p);}
    srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video){long fs=android.os.SystemClock.elapsedRealtime();restoreSourceDetail(src,out);
@@ -927,5 +936,5 @@ final class Engine implements AutoCloseable {
  static float detailScore(Bitmap src){int w=src.getWidth(),h=src.getHeight(),step=Math.max(1,Math.min(w,h)/128);long sum=0,n=0;for(int y=step;y<h;y+=step)for(int x=step;x<w;x+=step){int v=luma(src.getPixel(x,y));sum+=Math.abs(v-luma(src.getPixel(x-step,y)))+Math.abs(v-luma(src.getPixel(x,y-step)));n+=2;}return n==0?0:sum/(float)n;}
 static int luma(int c){return (77*((c>>16)&255)+150*((c>>8)&255)+29*(c&255))>>8;}
  static int mix(int a,int b,float weight){return Math.round(a+(b-a)*weight);}
- public void close(){face=null;sr=null;}
+ public void close(){face=null;sr=null;inputPixels=null;inputTensor=null;outputPixels=null;}
 }
