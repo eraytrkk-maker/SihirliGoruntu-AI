@@ -82,6 +82,80 @@ final class Engine implements AutoCloseable {
    }
   }finally{if(ref!=src)ref.recycle();}
  }
+ // Keep source geometry through face synthesis, skin cleanup and final sharpening.
+ private final List<SourcePatch> patches=new ArrayList<>();
+ static final class SourcePatch {
+  final int x0,y0,w,h;
+  final int[] source;
+  final byte[] mask;
+  SourcePatch(Bitmap image,float cx,float cy,float ax,float ay,float rx,float ry){
+   int span=(int)Math.ceil(1.38f*(Math.abs(ax)*rx+Math.abs(ay)*ry));
+   int vertical=(int)Math.ceil(1.38f*(Math.abs(ay)*rx+Math.abs(ax)*ry));
+   x0=Math.max(0,(int)cx-span);y0=Math.max(0,(int)cy-vertical);
+   w=Math.max(0,Math.min(image.getWidth(),(int)cx+span+1)-x0);
+   h=Math.max(0,Math.min(image.getHeight(),(int)cy+vertical+1)-y0);
+   source=new int[w*h];mask=new byte[w*h];
+   if(w*h==0)return;
+   image.getPixels(source,0,w,x0,y0,w,h);
+   for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+    float dx=x+x0-cx,dy=y+y0-cy;
+    float u=(dx*ax+dy*ay)/rx,v=(dy*ax-dx*ay)/ry;
+    float t=Math.max(0,Math.min(1,(1.36f-(float)Math.sqrt(u*u+v*v))/.36f));
+    mask[y*w+x]=(byte)Math.round(255*t*t*(3-2*t));
+   }
+  }
+  void apply(int y,int[] row,byte[] protection){
+   if(y<y0||y>=y0+h)return;
+   for(int x=0;x<w;x++){
+    int i=(y-y0)*w+x,a=mask[i]&255,k=x0+x;
+    if(a==0)continue;
+    int prev=protection[k]&255;
+    if(a<=prev)continue;
+    protection[k]=(byte)a;
+    if(a==255){row[k]=source[i];continue;}
+    int c=row[k],s=source[i],rgb=c&0xff000000;
+    for(int shift=0;shift<=16;shift+=8){
+     int old=(c>>shift)&255,orig=(s>>shift)&255;
+     rgb|=Math.round(old+(orig-old)*(a-prev)/(float)(255-prev))<<shift;
+    }
+    row[k]=rgb;
+   }
+  }
+ }
+ private void rememberFeatures(Face f,Bitmap image,float sx,float sy){
+  FaceLandmark l=f.getLandmark(FaceLandmark.LEFT_EYE),r=f.getLandmark(FaceLandmark.RIGHT_EYE);
+  Rect b=f.getBoundingBox();
+  float d=Math.max(4,b.width()*sx*.4f),ax=1,ay=0,cx=b.exactCenterX()*sx,cy=(b.top+.4f*b.height())*sy;
+  if(l!=null&&r!=null){
+   PointF a=l.getPosition(),z=r.getPosition();
+   float dx=(z.x-a.x)*sx,dy=(z.y-a.y)*sy;
+   if(dx<0){dx=-dx;dy=-dy;}
+   float span=(float)Math.hypot(dx,dy);
+   if(span>3){ax=dx/span;ay=dy/span;d=Math.max(span,d*.75f);
+    cx=(a.x+z.x)*sx*.5f;cy=(a.y+z.y)*sy*.5f;}
+  }
+  FaceLandmark nose=f.getLandmark(FaceLandmark.NOSE_BASE);
+  float nx=nose==null?cx-ay*.5f*d:nose.getPosition().x*sx;
+  float ny=nose==null?cy+ax*.5f*d:nose.getPosition().y*sy;
+  patches.add(new SourcePatch(image,nx+ay*.21f*d,ny-ax*.21f*d,ax,ay,.38f*d,.51f*d));
+  FaceLandmark ml=f.getLandmark(FaceLandmark.MOUTH_LEFT),mr=f.getLandmark(FaceLandmark.MOUTH_RIGHT);
+  float mx=cx-ay*.99f*d,my=cy+ax*.99f*d,rx=.72f*d,ry=.36f*d;
+  if(ml!=null&&mr!=null){
+   PointF a=ml.getPosition(),z=mr.getPosition();
+   mx=(a.x+z.x)*sx*.5f;my=(a.y+z.y)*sy*.5f;
+   rx=Math.max(.59f*d,.65f*(float)Math.hypot((z.x-a.x)*sx,(z.y-a.y)*sy));
+  }
+  FaceLandmark lip=f.getLandmark(FaceLandmark.MOUTH_BOTTOM);
+  if(lip!=null){
+   float gap=(lip.getPosition().y*sy-my)*ax-(lip.getPosition().x*sx-mx)*ay;
+   ry=Math.max(ry,gap+.09f*d);
+  }
+  patches.add(new SourcePatch(image,mx,my,ax,ay,rx,ry));
+ }
+ void protectRow(int y,int[] pixels,byte[] protection){
+  Arrays.fill(protection,(byte)0);
+  for(SourcePatch patch:patches)patch.apply(y,pixels,protection);
+ }
  Bitmap natural(Bitmap src)throws Exception {
   check();
   status.show("Yüzler ve cilt inceleniyor • %35");
@@ -125,6 +199,7 @@ final class Engine implements AutoCloseable {
   Rect largest=ordered.get(0).getBoundingBox();
   float largestArea=Math.max(1f,(float)largest.width()*largest.height());
   float sx=output.getWidth()/(float)pw,sy=output.getHeight()/(float)ph;
+  for(Face f:ordered)rememberFeatures(f,output,sx,sy);
   Canvas destination=new Canvas(output);
   IdentityHashMap<Face,Float> backgroundDetail=new IdentityHashMap<>();
   Set<Face> enhancedMouths=Collections.newSetFromMap(new IdentityHashMap<>());
@@ -192,7 +267,9 @@ final class Engine implements AutoCloseable {
   Bitmap probe=scale(source,Math.round(source.getWidth()*k),Math.round(source.getHeight()*k));
   try{
    float sx=output.getWidth()/(float)probe.getWidth(),sy=output.getHeight()/(float)probe.getHeight();
-   for(Face f:detectFeatures(probe,false,quick)){check();if(quick)sharpenRestoredFace(f,output,sx,sy);cleanFacialSpots(f,output,sx,sy);}
+   List<Face> detected=detectFeatures(probe,false,quick);
+   if(quick&&patches.isEmpty())for(Face item:detected)rememberFeatures(item,output,sx,sy);
+   for(Face f:detected){check();if(quick)sharpenRestoredFace(f,output,sx,sy);cleanFacialSpots(f,output,sx,sy);}
   }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException e){check();}
   finally{if(probe!=source)probe.recycle();}
  }
