@@ -254,7 +254,7 @@ final class Engine implements AutoCloseable {
     try{
      Canvas bc=new Canvas(blended);
      bc.drawBitmap(fixed,0,0,paint);
-     retainDistantTexture(crop,blended,.32f);
+     retainDistantTexture(crop,blended,.68f);
     paint.setShader(new RadialGradient(256,285,190+25*boost,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(singleFaceCrop&&detailedCrop?Math.min(190,opacity+20):opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
     if(detailedCrop&&!foreground&&retainDistantMouth(f,crop,inverse,output,destination,sx,sy,boost))
      enhancedMouths.add(f);
@@ -265,7 +265,7 @@ final class Engine implements AutoCloseable {
   status.show("Cilt ve yüz ayrıntıları dengeleniyor • %94");
   for(Face f:ordered){
    check();
-   if(!backgroundDetail.containsKey(f))sharpenRestoredFace(f,output,sx,sy);
+   sharpenRestoredFace(f,output,sx,sy);
    cleanFacialSpots(f,output,sx,sy);
   }
  }
@@ -345,8 +345,7 @@ final class Engine implements AutoCloseable {
      if(Math.abs(l1-l2)<19&&Math.abs(c1-c2)<12&&((Math.min(l1,l2)-cl>4)||((cr-cg)-Math.max(c1,c2)>3)))votes++;
     }
     float spot=votes>=2?HybridPixels.clamp(Math.max((delta-2)/10,(redness-1)/8))*.95f:0;
-    float smooth=.38f*HybridPixels.clamp((n-8)/6f)*HybridPixels.clamp(1-Math.abs(delta)/18f);
-    float strength=mask*Math.max(spot,smooth);
+    float strength=mask*spot;
     if(strength<=0)continue;
     row[x]=0xff000000|(Math.max(0,Math.min(255,Math.round(cr+(rr-cr)*strength)))<<16)|(Math.max(0,Math.min(255,Math.round(cg+(gg-cg)*strength)))<<8)|Math.max(0,Math.min(255,Math.round(cb+(bb-cb)*strength)));
    }
