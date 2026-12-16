@@ -27,18 +27,26 @@ final class Engine implements AutoCloseable {
   try {status.show("Görüntü motoru hazırlanıyor • %2"); try(InputStream in=ctx.getAssets().open(name);OutputStream out=new FileOutputStream(tmp)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){check();out.write(b,0,n);}} if(tmp.length()<1000000||!tmp.renameTo(f))throw new IOException("Yerleşik motor dosyası geçersiz");return f;}finally{if(tmp.exists())tmp.delete();}
  }
  void check() throws IOException {if(cancelled||Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");}
- Bitmap run(OrtSession session,Bitmap in,boolean isFace)throws Exception{check();int w=in.getWidth(),h=in.getHeight(),n=w*h;int[] px=new int[n];in.getPixels(px,0,w,0,0,w,h);float[] data=new float[n*3];for(int i=0;i<n;i++){int p=px[i];data[i]=norm((p>>16)&255,isFace);data[n+i]=norm((p>>8)&255,isFace);data[2*n+i]=norm(p&255,isFace);}String key=session.getInputNames().iterator().next();try(OnnxTensor t=OnnxTensor.createTensor(env,FloatBuffer.wrap(data),new long[]{1,3,h,w});OrtSession.Result r=session.run(Collections.singletonMap(key,t))){OnnxTensor out=(OnnxTensor)r.get(0);long[] sh=((TensorInfo)out.getInfo()).getShape();if(sh.length!=4||sh[0]!=1||sh[1]!=3||sh[2]<=0||sh[3]<=0)throw new IOException("Motor tensör boyutu geçersiz");int oh=(int)sh[2],ow=(int)sh[3],z=ow*oh;FloatBuffer buf=out.getFloatBuffer();int[] result=new int[z];for(int i=0;i<z;i++){if(!Float.isFinite(buf.get(i))||!Float.isFinite(buf.get(z+i))||!Float.isFinite(buf.get(2*z+i)))throw new IOException("Motor geçersiz piksel üretti");result[i]=0xff000000|(rgb(buf.get(i),isFace)<<16)|(rgb(buf.get(z+i),isFace)<<8)|rgb(buf.get(2*z+i),isFace);}return Bitmap.createBitmap(result,ow,oh,Bitmap.Config.ARGB_8888);}}
+ Bitmap run(OrtSession session,Bitmap in,boolean isFace)throws Exception{check();int w=in.getWidth(),h=in.getHeight(),n=w*h;int[] px=new int[n];in.getPixels(px,0,w,0,0,w,h);float[] data=new float[n*3];for(int i=0;i<n;i++){int p=px[i];data[i]=norm((p>>16)&255,isFace);data[n+i]=norm((p>>8)&255,isFace);data[2*n+i]=norm(p&255,isFace);}String key=session.getInputNames().iterator().next();try(OnnxTensor t=OnnxTensor.createTensor(env,FloatBuffer.wrap(data),new long[]{1,3,h,w});OrtSession.Result r=session.run(Collections.singletonMap(key,t))){OnnxTensor out=(OnnxTensor)r.get(0);long[] sh=((TensorInfo)out.getInfo()).getShape();if(sh.length!=4||sh[0]!=1||sh[1]!=3||sh[2]<=0||sh[3]<=0)throw new IOException("Motor tensör boyutu geçersiz");int oh=(int)sh[2],ow=(int)sh[3],z=ow*oh;FloatBuffer buf=out.getFloatBuffer();int[] result=new int[z];for(int i=0;i<z;i++){float red=buf.get(i),green=buf.get(z+i),blue=buf.get(2*z+i);if(!Float.isFinite(red)||!Float.isFinite(green)||!Float.isFinite(blue))throw new IOException("Motor geçersiz piksel üretti");result[i]=0xff000000|(rgb(red,isFace)<<16)|(rgb(green,isFace)<<8)|rgb(blue,isFace);}return Bitmap.createBitmap(result,ow,oh,Bitmap.Config.ARGB_8888);}}
  static float norm(int x,boolean face){return face?x/127.5f-1:x/255f;}static int rgb(float x,boolean face){return Math.max(0,Math.min(255,Math.round((face?(x+1)*.5f:x)*255)));}
  static Bitmap scale(Bitmap b,int w,int h){return Bitmap.createScaledBitmap(b,Math.max(1,w),Math.max(1,h),true);}
  Bitmap enhance(Bitmap src,int tw,int th,boolean video)throws Exception {
-  long srStart=android.os.SystemClock.elapsedRealtime(); check(); if(!video){status.show("Fotoğraf inceleniyor • %3");// Limit full-frame inference. Face crops still use the full source.
-   detailed=false;photoInputCap=512;} sr=shared(detailed?"bsrgan.onnx":"fast.onnx"); status.show("Motor hazır • %5"); int maxInput=video?Math.max(2,Math.min(256,(Math.max(tw,th)+3)/4)):photoInputCap;
+  long srStart=android.os.SystemClock.elapsedRealtime(); check(); if(!video){status.show("Fotoğraf inceleniyor • %3");detailed=HybridPixels.useHeavy(src.getWidth(),src.getHeight(),detailScore(src));photoInputCap=detailed?896:1280;} sr=shared(detailed?"bsrgan.onnx":"fast.onnx"); status.show("Motor hazır • %5"); int maxInput=video?Math.max(2,Math.min(256,(Math.max(tw,th)+3)/4)):photoInputCap;
   double k=Math.min(1.0,maxInput/(double)Math.max(src.getWidth(),src.getHeight()));
   Bitmap small=scale(src,(int)Math.round(src.getWidth()*k),(int)Math.round(src.getHeight()*k));
   int w=small.getWidth(),h=small.getHeight(); Bitmap out=Bitmap.createBitmap(tw,th,Bitmap.Config.ARGB_8888);
-  Canvas c=new Canvas(out);Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);int tile=detailed?224:192,pad=detailed?16:16,total=((w+tile-1)/tile)*((h+tile-1)/tile),done=0;
+  Canvas c=new Canvas(out);Paint p=new Paint(Paint.FILTER_BITMAP_FLAG);int tile=detailed?224:192;
+  if(!video&&android.os.Process.is64Bit()&&Runtime.getRuntime().maxMemory()>=256L*1024*1024){
+   android.app.ActivityManager am=(android.app.ActivityManager)ctx.getSystemService(Context.ACTIVITY_SERVICE);
+   android.app.ActivityManager.MemoryInfo mem=new android.app.ActivityManager.MemoryInfo();
+   if(am!=null){
+    am.getMemoryInfo(mem);
+    if(!mem.lowMemory&&mem.availMem>1536L*1024*1024)tile=detailed?304:320;
+   }
+  }
+  int pad=16,total=((w+tile-1)/tile)*((h+tile-1)/tile),done=0;
   try {for(int y=0;y<h;y+=tile)for(int x=0;x<w;x+=tile){check();int x1=Math.max(0,x-pad),y1=Math.max(0,y-pad),x2=Math.min(w,x+tile+pad),y2=Math.min(h,y+tile+pad);Bitmap patch=Bitmap.createBitmap(small,x1,y1,x2-x1,y2-y1);Bitmap big=null;try{big=run(sr,patch,false);if(big.getWidth()!=patch.getWidth()*4||big.getHeight()!=patch.getHeight()*4)throw new IOException("Motor çıktı boyutu geçersiz");int rw=Math.min(tile,w-x),rh=Math.min(tile,h-y);c.drawBitmap(big,new Rect((x-x1)*4,(y-y1)*4,(x-x1+rw)*4,(y-y1+rh)*4),new Rect(Math.round(x*tw/(float)w),Math.round(y*th/(float)h),Math.round((x+rw)*tw/(float)w),Math.round((y+rh)*th/(float)h)),p);}finally{if(patch!=small)patch.recycle();if(big!=null)big.recycle();}done++;if(!video)status.show("Görüntü işleniyor • %"+Math.round(8+52f*done/total)+" ("+done+"/"+total+")");}
-   float weight=video?.15f:Math.min(.75f,(float)(1-k)*1.12f);
+   float weight=video?.15f:0f;
    if(weight>0){p.setAlpha(Math.round(weight*255));c.drawBitmap(src,null,new Rect(0,0,tw,th),p);}
    srMillis=android.os.SystemClock.elapsedRealtime()-srStart;if(!video){long fs=android.os.SystemClock.elapsedRealtime();restoreSourceDetail(src,out);
     if(restoreFaces){
@@ -301,7 +309,7 @@ final class Engine implements AutoCloseable {
    Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
    crop.drawBitmap(source,align,paint);
    status.show("Yüz ayrıntıları işleniyor");
-   // Reuse the loaded fast session for face crops.
+   if(useBsr)sr=shared("bsrgan.onnx");
    refined=run(sr,input,false);
    paint.setAlpha(useBsr?Math.round(180+70*boost)
      :Math.round(178-56*HybridPixels.clamp((eyeDistance-70)/65)));
