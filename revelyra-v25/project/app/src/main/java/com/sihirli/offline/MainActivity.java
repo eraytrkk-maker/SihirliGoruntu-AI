@@ -272,7 +272,7 @@ public class MainActivity extends Activity {
       out=src.copy(Bitmap.Config.ARGB_8888,true);
       if(out==null)throw new IOException("Fotoğraf hazırlanamadı");
      }
-     Bitmap corrected=balancePhoto(out);
+     Bitmap corrected=balancePhoto(out,e);
      if(corrected!=out)out.recycle();
      out=corrected;
      double delta=natural?0:comparePixels(src,out);if(!natural&&delta<0.05)throw new IOException("Motor çıktısı orijinalden yeterince farklı değil (Δ "+String.format(java.util.Locale.US,"%.2f",delta)+")");report("Sonuç hazırlanıyor • %97");final Bitmap finishedPhoto=out;
@@ -293,7 +293,7 @@ public class MainActivity extends Activity {
   return (54*((p>>16)&255)+183*((p>>8)&255)+19*(p&255)+128)>>8;
  }
  static int clipChannel(int v){return Math.max(0,Math.min(255,v));}
- static Bitmap balancePhoto(Bitmap input) throws IOException {
+ static Bitmap balancePhoto(Bitmap input,Engine engine) throws IOException {
   int w=input.getWidth(), h=input.getHeight();
   int[] row=new int[w];
   long sum=0, squares=0, count=0;
@@ -320,8 +320,10 @@ public class MainActivity extends Activity {
   }
   Bitmap dst=input.isMutable()?input:input.copy(Bitmap.Config.ARGB_8888,true);
   if(dst==null)throw new IOException("Fotoğraf hazırlanamadı");
+  byte[] protection=new byte[w], upcoming=new byte[w];
   int[] prev=new int[w], next=new int[w], resultRow=new int[w];
   input.getPixels(row,0,w,0,0,w,1);
+  engine.protectRow(0,row,protection);
   System.arraycopy(row,0,prev,0,w);
   for(int y=0;y<h;y++){
    if(Thread.currentThread().isInterrupted()){
@@ -329,16 +331,19 @@ public class MainActivity extends Activity {
     throw new IOException("İptal edildi");
    }
    input.getPixels(next,0,w,0,Math.min(h-1,y+1),w,1);
+   engine.protectRow(Math.min(h-1,y+1),next,upcoming);
    for(int x=0;x<w;x++){
     int p=row[x], l=luminance(p);
     int avg=(luminance(prev[x])+luminance(next[x])+luminance(row[Math.max(0,x-1)])+luminance(row[Math.min(w-1,x+1)])+2)/4;
     int edge=l-avg;
     int detail=Math.min(12,Math.max(0,Math.abs(edge)-(dark>.5?6:3))/2)*Integer.signum(edge);
+    detail=detail*(255-(protection[x]&255))/255;
     int r=lut[(p>>16)&255], g=lut[(p>>8)&255], b=lut[p&255], mid=lut[l];
     resultRow[x]=(p&0xff000000)|(clipChannel(r+detail+(r-mid)/12)<<16)
       |(clipChannel(g+detail+(g-mid)/12)<<8)|clipChannel(b+detail+(b-mid)/12);
    }
    dst.setPixels(resultRow,0,w,0,y,w,1);
+   byte[] swapMask=protection;protection=upcoming;upcoming=swapMask;
    int[] swap=prev;prev=row;row=next;next=swap;
   }
   return dst;
