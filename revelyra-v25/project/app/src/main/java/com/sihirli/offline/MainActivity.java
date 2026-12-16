@@ -282,7 +282,7 @@ public class MainActivity extends Activity {
      Bitmap corrected=balancePhoto(out);
      if(corrected!=out)out.recycle();
      out=corrected;
-     double delta=comparePixels(src,out);if(!natural&&delta<0.05)throw new IOException("Motor çıktısı orijinalden yeterince farklı değil (Δ "+String.format(java.util.Locale.US,"%.2f",delta)+")");report("Sonuç hazırlanıyor • %97");final Bitmap finishedPhoto=out;
+     report("Sonuç hazırlanıyor • %97");final Bitmap finishedPhoto=out;
      final File photoPath=tmp;
      java.util.concurrent.CompletableFuture<Void> writePhoto=java.util.concurrent.CompletableFuture.runAsync(()->{
       try(OutputStream os=new java.io.BufferedOutputStream(new FileOutputStream(photoPath),65536)){
@@ -291,7 +291,7 @@ public class MainActivity extends Activity {
      });
      try{b=previewFile(src,"preview-before.jpg");a=previewFile(out,"preview-after.png");}
      finally{writePhoto.join();}
-     desc="BSRGAN: "+e.srMillis/1000+" sn · GFPGAN: "+e.faceMillis/1000+" sn · "+src.getWidth()+"×"+src.getHeight()+" → "+w+"×"+h+" · "+(natural?"Doğal doku (yerel filtre)":detail?"BSRGAN x4":"RealESRGAN general x4v3")+" · "+(faces?"GFPGAN: "+e.faceCount+" yüz":"Yüz restorasyonu kapalı")+" · Δ "+String.format(java.util.Locale.US,"%.2f",delta);}finally{src.recycle();if(out!=null)out.recycle();}}
+     desc="Hibrit: "+e.srMillis/1000+" sn · GFPGAN: "+e.faceMillis/1000+" sn · "+src.getWidth()+"×"+src.getHeight()+" → "+w+"×"+h+" · "+(natural?"Doğal doku (yerel filtre)":Engine.nativeFrame(src.getWidth(),src.getHeight(),w,h)?"Yerel HD":"RealESRGAN general x4v3")+" · "+(faces?"GFPGAN: "+e.faceCount+" yüz":"Yüz restorasyonu kapalı");}finally{src.recycle();if(out!=null)out.recycle();}}
     e.check();}
    if(Thread.currentThread().isInterrupted())throw new IOException("İptal edildi");final File finished=tmp;final String beforeData=b,afterData=a,message=desc;android.util.Log.i("Revelyra",message);tmp=null;runOnUiThread(()->{worker=null;active=null;if(isDestroyed()){finished.delete();return;}consume(v);counted=true;result=finished;before=beforeData;after=afterData;quota();js("onResult",before,after,"0",v);});
   }catch(Throwable e){runOnUiThread(()->{worker=null;active=null;js("onError",e instanceof OutOfMemoryError?"Telefon belleği yetersiz. Standart modu dene.":"İşlem tamamlanamadı: "+reason(e));});}finally{if(tmp!=null)tmp.delete();}});worker.start();
