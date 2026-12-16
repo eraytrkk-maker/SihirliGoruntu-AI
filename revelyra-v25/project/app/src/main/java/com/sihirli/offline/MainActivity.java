@@ -263,11 +263,11 @@ public class MainActivity extends Activity {
  }
  void startProcessing(String q,String mode,boolean faces){
   if(worker!=null||adBusy){js("onError","Başka bir işlem devam ediyor.");return;}if(selected==null){js("onError","Önce dosya seç.");return;}roll();if(remaining(video)<=0){js("onLimit");return;}
-  final Uri input=selected;final boolean v=video;final boolean detail=!v&&"pro".equals(mode);final boolean natural=false;clearResult();started=SystemClock.elapsedRealtime();
+  final Uri input=selected;final boolean v=video;final boolean hd=!v&&"hd".equals(mode);final boolean detail=hd||(!v&&"pro".equals(mode));final boolean natural=false;clearResult();started=SystemClock.elapsedRealtime();
   worker=new Thread(()->{File tmp=null;try{report("Görüntü hazırlanıyor");tmp=File.createTempFile("revelyra_",v?".mp4":".png",getCacheDir());String b="",a="",desc;
-   try(Engine e=new Engine(this,detail,!v&&faces,this::report,natural)){active=e;e.photoInputCap=detail?320:768;e.originalWeight=detail?.15f:0f;
+   try(Engine e=new Engine(this,detail,!v&&faces,this::report,natural)){active=e;e.hdPhoto=hd;e.photoInputCap=detail?320:768;e.originalWeight=detail?.15f:0f;
     if(v){Video.process(this,input,tmp,e,720);desc="Video hazır · Deneysel HD";}
-    else{Bitmap src=decode(input,3072);Bitmap out=null;try{int longEdge=Math.max(src.getWidth(),src.getHeight());int target=natural?longEdge:Math.max(longEdge,Math.min(detail?2048:3072,longEdge*4));double f=target/(double)longEdge;int w=Math.max(2,(int)Math.round(src.getWidth()*f)),h=Math.max(2,(int)Math.round(src.getHeight()*f));out=natural?e.natural(src):e.enhance(src,w,h,false);
+    else{Bitmap src=decode(input,3072);Bitmap out=null;try{int longEdge=Math.max(src.getWidth(),src.getHeight());int target=natural?longEdge:Math.max(longEdge,Math.min(hd?3072:(detail?2048:3072),longEdge*4));double f=target/(double)longEdge;int w=Math.max(2,(int)Math.round(src.getWidth()*f)),h=Math.max(2,(int)Math.round(src.getHeight()*f));out=natural?e.natural(src):e.enhance(src,w,h,false);
      if(out==src){
       out=src.copy(Bitmap.Config.ARGB_8888,true);
       if(out==null)throw new IOException("Fotoğraf hazırlanamadı");
@@ -305,7 +305,7 @@ public class MainActivity extends Activity {
   int[] lut=new int[256];
   for(int i=0;i<256;i++){
    double t=i/255.0;
-   double v=i+i*(1-t)*(1.45*dark*(1-t)-.88*bright*t);
+   double v=i+i*(1-t)*((1.45*.40)*dark*(1-t)-.88*bright*t);
    double u=v/255;
    lut[i]=clipChannel((int)Math.round(v+contrast*4*u*(1-u)*(v-128)));
   }
