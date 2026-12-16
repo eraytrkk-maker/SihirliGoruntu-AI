@@ -12,6 +12,7 @@ import java.nio.*;
 import java.util.*;
 
 final class Engine implements AutoCloseable {
+ boolean hdPhoto;
  private static final float MIN_SOURCE_EYE_DISTANCE=7f;
  interface Status { void show(String s); }
  final Context ctx; final OrtEnvironment env=OrtEnvironment.getEnvironment(); final Status status;
@@ -31,7 +32,7 @@ final class Engine implements AutoCloseable {
  static float norm(int x,boolean face){return face?x/127.5f-1:x/255f;}static int rgb(float x,boolean face){return Math.max(0,Math.min(255,Math.round((face?(x+1)*.5f:x)*255)));}
  static Bitmap scale(Bitmap b,int w,int h){return Bitmap.createScaledBitmap(b,Math.max(1,w),Math.max(1,h),true);}
  Bitmap enhance(Bitmap src,int tw,int th,boolean video)throws Exception {
-  long srStart=android.os.SystemClock.elapsedRealtime(); check(); if(!video){status.show("Fotoğraf inceleniyor • %3");detailed=HybridPixels.useHeavy(src.getWidth(),src.getHeight(),detailScore(src));photoInputCap=detailed?896:1280;} sr=shared(detailed?"bsrgan.onnx":"fast.onnx"); status.show("Motor hazır • %5"); int maxInput=video?Math.max(2,Math.min(256,(Math.max(tw,th)+3)/4)):photoInputCap;
+  long srStart=android.os.SystemClock.elapsedRealtime(); check(); if(!video){status.show("Fotoğraf inceleniyor • %3");detailed=HybridPixels.useHeavy(src.getWidth(),src.getHeight(),detailScore(src));photoInputCap=hdPhoto?(detailed?1152:1536):(detailed?896:1280);} sr=shared(detailed?"bsrgan.onnx":"fast.onnx"); status.show("Motor hazır • %5"); int maxInput=video?Math.max(2,Math.min(256,(Math.max(tw,th)+3)/4)):photoInputCap;
   double k=Math.min(1.0,maxInput/(double)Math.max(src.getWidth(),src.getHeight()));
   Bitmap small=scale(src,(int)Math.round(src.getWidth()*k),(int)Math.round(src.getHeight()*k));
   int w=small.getWidth(),h=small.getHeight(); Bitmap out=Bitmap.createBitmap(tw,th,Bitmap.Config.ARGB_8888);
@@ -95,7 +96,29 @@ final class Engine implements AutoCloseable {
   int pw=probe.getWidth(),ph=probe.getHeight();
   try{
    // Contour mode may return only the most prominent face. Find all faces with landmarks first.
-   found=detectFeatures(probe,false);
+   found=new ArrayList<>(detectFeatures(probe,false));
+   // A brighter detection-only copy recovers faces in shadows without changing saved exposure.
+   long total=0,samples=0;
+   for(int y=0;y<ph;y+=Math.max(1,ph/32))for(int x=0;x<pw;x+=Math.max(1,pw/32)){
+    total+=luma(probe.getPixel(x,y));samples++;
+   }
+   if(total<95*samples){
+    Bitmap lifted=Bitmap.createBitmap(pw,ph,Bitmap.Config.ARGB_8888);
+    try{
+     Paint light=new Paint();
+     light.setColorFilter(new ColorMatrixColorFilter(new float[]{
+       1.55f,0,0,0,20, 0,1.55f,0,0,20, 0,0,1.55f,0,20, 0,0,0,1,0}));
+     new Canvas(lifted).drawBitmap(probe,0,0,light);
+     for(Face candidate:detectFeatures(lifted,false)){
+      if(!bothEyes(candidate))continue;
+      int match=-1;
+      for(int i=0;i<found.size();i++)if(sameFace(found.get(i),candidate)){match=i;break;}
+      if(match<0)found.add(candidate);
+      else if(!bothEyes(found.get(match)))found.set(match,candidate);
+     }
+    }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException ex){check();}
+    finally{lifted.recycle();}
+   }
    if(!found.isEmpty()){
     try{
      List<Face> contours=detectFeatures(probe,true);
@@ -149,11 +172,18 @@ final class Engine implements AutoCloseable {
      Canvas bc=new Canvas(blended);
      bc.drawBitmap(fixed,0,0,paint);
      retainDistantTexture(crop,blended,1f);
-    paint.setShader(new RadialGradient(256,285,190+25*boost,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.65f,1},Shader.TileMode.CLAMP));paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(singleFaceCrop&&detailedCrop?Math.min(190,opacity+20):opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
+    RadialGradient mask=new RadialGradient(256,278,190+18*boost,new int[]{0xffffffff,0xffffffff,0x00ffffff},new float[]{0,.71f,1},Shader.TileMode.CLAMP);
+    Matrix oval=new Matrix();
+    oval.setScale(1f,1.20f,256,278);
+    mask.setLocalMatrix(oval);
+    paint.setShader(mask);paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));bc.drawRect(0,0,512,512,paint);paint.setXfermode(null);paint.setShader(null);paint.setAlpha(singleFaceCrop&&detailedCrop?Math.min(190,opacity+20):opacity);destination.drawBitmap(blended,inverse,paint);}finally{blended.recycle();}
     if(detailedCrop&&!foreground&&retainDistantMouth(f,crop,inverse,output,destination,sx,sy,boost))
      enhancedMouths.add(f);
     backgroundDetail.put(f,singleFaceCrop&&detailedCrop?.30f:boost);
     faceCount++;
+   }catch(OrtException|IOException failure){
+    check();
+    android.util.Log.w("Revelyra","Skipped one face crop",failure);
    }finally{crop.recycle();if(fixed!=null)fixed.recycle();}
   }
   status.show("Göz ve ağız dokusu korunuyor • %94");
@@ -325,6 +355,9 @@ final class Engine implements AutoCloseable {
   }
  }
 
+ private static boolean bothEyes(Face f){
+  return f.getLandmark(FaceLandmark.LEFT_EYE)!=null&&f.getLandmark(FaceLandmark.RIGHT_EYE)!=null;
+ }
  private static boolean sameFace(Face landmarks,Face contours){
   if(contours==null)return false;
   Rect a=landmarks.getBoundingBox(),b=contours.getBoundingBox();
